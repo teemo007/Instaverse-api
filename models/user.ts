@@ -4,6 +4,8 @@ export interface IUser {
   username: string;
   email: string;
   password?: string;
+  passwordResetHash?: string;
+  passwordResetExpiresAt?: Date;
   googleSubject?: string;
   emailVerifiedAt?: Date;
   id?: string;
@@ -19,6 +21,8 @@ const userSchema = new mongoose.Schema<IUser>({
     required: true,
   },
   password: { type: String, required: false, select: false },
+  passwordResetHash: { type: String, select: false, index: true, sparse: true },
+  passwordResetExpiresAt: { type: Date, select: false },
   googleSubject: { type: String, sparse: true, unique: true },
   emailVerifiedAt: { type: Date },
   id: { type: String },

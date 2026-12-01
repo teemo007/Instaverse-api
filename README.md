@@ -210,3 +210,22 @@ npm run migrate:images -- --restore .image-migrations/run-EXAMPLE --apply
 
 Rollback restores only image records that still match the migration's verified
 URL and file ID. It does not overwrite later edits or delete ImageKit media.
+
+## Password recovery
+
+Configure `FRONTEND_ORIGIN` with the production HTTPS frontend origin,
+`RESEND_API_KEY` with a Resend sending key, and `EMAIL_FROM` with an address
+on a verified sending domain. The shared mail sender uses the Resend HTTPS API.
+Disable click tracking for recovery emails so emailed links point directly to
+the frontend. MongoDB must support transactions (replica set or sharded cluster).
+
+`POST /user/password/forgot` accepts `{ "email": "..." }` and returns 202 for
+all accounts. Only password accounts receive a link. Each new request replaces
+the previous token. The frontend reads it from `/reset-password#token=...`.
+`POST /user/password/reset` accepts `{ "token": "...", "password": "..." }`.
+On success it returns 204 after consuming the token and deleting the user's
+sessions in the same transaction. Links expire after 30 minutes. Both endpoints
+require JSON and share a limit of five requests per IP per 15 minutes.
+
+Set `PASSWORD_RESET_TEST_URI` to a local MongoDB replica set to include the
+database-backed recovery test in `npm test`. It uses a fresh temporary database.
