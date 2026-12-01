@@ -4,6 +4,7 @@ import { test } from "node:test";
 import bcrypt from "bcryptjs";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
+import { OAuth2Client } from "google-auth-library";
 import request from "supertest";
 
 import { createApp } from "../createApp.js";
@@ -42,13 +43,21 @@ test("reset token lifecycle, concurrent consumption and session revocation", { s
     await mongoose.disconnect();
   });
   process.env.FRONTEND_ORIGIN = "https://frontend.example";
-  process.env.RESEND_API_KEY = "test";
-  process.env.EMAIL_FROM = "sender@example.test";
+  process.env.GMAIL_CLIENT_ID = "test";
+  process.env.GMAIL_CLIENT_SECRET = "test";
+  process.env.GMAIL_REFRESH_TOKEN = "test";
+  process.env.GMAIL_USER = "sender@example.test";
+  t.mock.method(OAuth2Client.prototype, "getAccessToken", async () => ({ token: "test-access" }));
   const tokens: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    const mail = JSON.parse(String(init.body));
-    assert.deepEqual(mail.to, ["member@example.test"]);
-    const token = /https:\/\/frontend\.example\/reset-password#token=([a-f0-9]{64})/.exec(mail.text)?.[1];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send");
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer test-access");
+    const message = Buffer.from(JSON.parse(String(init.body)).raw, "base64url").toString();
+    const [headers = "", encodedBody] = message.split("\r\n\r\n");
+    assert.ok(headers.split("\r\n").includes("To: member@example.test"));
+    assert.ok(headers.split("\r\n").includes("From: Kapsule <sender@example.test>"));
+    const body = Buffer.from(encodedBody!, "base64").toString();
+    const token = /https:\/\/frontend\.example\/reset-password#token=([a-f0-9]{64})/.exec(body)?.[1];
     assert.ok(token);
     tokens.push(token);
     return new globalThis.Response();

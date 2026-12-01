@@ -213,11 +213,13 @@ URL and file ID. It does not overwrite later edits or delete ImageKit media.
 
 ## Password recovery
 
-Configure `FRONTEND_ORIGIN` with the production HTTPS frontend origin,
-`RESEND_API_KEY` with a Resend sending key, and `EMAIL_FROM` with an address
-on a verified sending domain. The shared mail sender uses the Resend HTTPS API.
-Disable click tracking for recovery emails so emailed links point directly to
-the frontend. MongoDB must support transactions (replica set or sharded cluster).
+Configure `FRONTEND_ORIGIN` with the production HTTPS frontend origin.
+Set `GMAIL_USER` to the sending mailbox and configure `GMAIL_CLIENT_ID`,
+`GMAIL_CLIENT_SECRET`, and `GMAIL_REFRESH_TOKEN` on the API service.
+The refresh token must belong to that OAuth client and authorize the mailbox
+with the `https://www.googleapis.com/auth/gmail.send` scope. Enable the Gmail
+API for the client project. MongoDB must support transactions (replica set or
+sharded cluster).
 
 `POST /user/password/forgot` accepts `{ "email": "..." }` and returns 202 for
 all accounts. Only password accounts receive a link. Each new request replaces
