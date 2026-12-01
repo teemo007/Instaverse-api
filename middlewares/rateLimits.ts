@@ -15,6 +15,11 @@ export const authRateLimit = rateLimit({
   limit: 20,
 });
 
+export const recoveryRateLimit = rateLimit({
+  ...sharedOptions,
+  limit: 5,
+});
+
 export const passwordRateLimit = rateLimit({
   ...sharedOptions,
   limit: 5,

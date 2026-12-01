@@ -4,8 +4,10 @@ import { requireCsrf } from "../middlewares/csrf.js";
 import {
   authRateLimit,
   passwordRateLimit,
+  recoveryRateLimit,
 } from "../middlewares/rateLimits.js";
 import { requireJson } from "../middlewares/requireJson.js";
+import { forgotPassword, resetPassword } from "../controllers/passwordRecovery.js";
 import {
   getSession,
   googleLink,
@@ -16,6 +18,9 @@ import {
 } from "../controllers/users.js";
 
 const router = Router();
+
+router.post("/password/forgot", requireJson, recoveryRateLimit, forgotPassword);
+router.post("/password/reset", requireJson, recoveryRateLimit, resetPassword);
 
 router.post("/signin", requireJson, passwordRateLimit, signin);
 router.post("/signup", requireJson, authRateLimit, signup);
