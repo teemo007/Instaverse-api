@@ -17,15 +17,17 @@ const storyWriteError = (res: Response, next: NextFunction, error: unknown) => {
 
 const getStories: RequestHandler = async (_req, res, next) => {
   try {
-    const story = await Story.find({}).populate({
-      path: "comments",
-      populate: {
-        path: "user_id",
-        select: "username",
-      },
-    });
+    const stories = await Story.find({})
+      .sort({ postDate: -1, _id: -1 })
+      .populate({
+        path: "comments",
+        populate: {
+          path: "user_id",
+          select: "username",
+        },
+      });
 
-    res.status(200).json(story);
+    res.status(200).json(stories);
   } catch (error: unknown) {
     next(error);
   }
