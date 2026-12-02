@@ -124,10 +124,13 @@ The index command refuses to proceed while duplicates remain.
 Configure the API as a Render Web Service:
 
 ```text
-Build Command: npm ci && npm run build
+Build Command: npm ci --include=dev && npm run build
 Start Command: npm start
 Health/diagnostic origin: https://<api-service>.onrender.com
 ```
+
+The build requires dev dependencies for TypeScript and the Node and Express
+type definitions. `--include=dev` installs them when `NODE_ENV=production`.
 
 Add all server environment variables from the table above in Render. Set
 `NODE_ENV=production`, set `FRONTEND_ORIGIN` to the frontend's exact HTTPS
