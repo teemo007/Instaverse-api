@@ -20,6 +20,9 @@ export const recoveryRateLimit = rateLimit({
   limit: 5,
 });
 
+export const resendVerificationRateLimit = rateLimit({ ...sharedOptions, limit: 5 });
+export const verifyEmailRateLimit = rateLimit({ ...sharedOptions, limit: 20 });
+
 export const passwordRateLimit = rateLimit({
   ...sharedOptions,
   limit: 5,

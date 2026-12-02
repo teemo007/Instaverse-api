@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import type { RequestHandler, Response } from "express";
 import type { HydratedDocument } from "mongoose";
@@ -6,6 +7,7 @@ import Session from "../models/session.js";
 import User, { type IUser } from "../models/user.js";
 import {
   findUserForPassword,
+  isValidEmail,
   normalizeEmail,
   toPublicUser,
   validatePassword,
@@ -24,14 +26,21 @@ import {
   resolveSession,
   setSessionCookie,
 } from "../services/session.js";
+import {
+  pendingVerification,
+  sendVerificationLink,
+  verificationCookieName,
+  verificationCookieOptions,
+  verificationFields,
+} from "./emailVerification.js";
 
 const DUMMY_PASSWORD_HASH =
   "$2a$12$GCGP94Cwnqjk19J1NMZn5uoG37ZVtrCj3w4xMT9g1qLvVQ20HG742";
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type AuthErrorCode =
   | "ACCOUNT_LINK_REQUIRED"
   | "EMAIL_ALREADY_REGISTERED"
+  | "EMAIL_VERIFICATION_REQUIRED"
   | "GOOGLE_ACCOUNT_CONFLICT"
   | "INVALID_CREDENTIALS"
   | "INVALID_GOOGLE_CREDENTIAL"
@@ -47,9 +56,6 @@ const sendAuthError = (
   message: string,
   code: AuthErrorCode,
 ) => res.status(status).json({ message, code });
-
-const isValidEmail = (value: unknown): value is string =>
-  typeof value === "string" && EMAIL_PATTERN.test(normalizeEmail(value));
 
 const isValidSignupPassword = (value: unknown): value is string => {
   try {
@@ -150,7 +156,14 @@ const signin: RequestHandler = async (req, res, next) => {
       );
     }
 
-    return issueSession(res, user, 200);
+    if (user.emailVerificationBrowserHash && !user.emailVerifiedAt) {
+      return sendAuthError(
+        res, 403, "Verify your email before signing in. Use Forgot password if you need a new password.",
+        "EMAIL_VERIFICATION_REQUIRED",
+      );
+    }
+
+    return await issueSession(res, user, 200);
   } catch (error) {
     next(error);
   }
@@ -192,14 +205,26 @@ const signup: RequestHandler = async (req, res, next) => {
     }
 
     const encryptedPassword = await bcrypt.hash(password, 12);
-    const user = await User.create({
+    const browser = randomBytes(32).toString("hex");
+    await User.create({
       username,
       email: normalizedEmail,
       password: encryptedPassword,
+      emailVerificationBrowserHash: hashSessionToken(browser),
     });
 
-    return issueSession(res, user, 201);
+    res.cookie(verificationCookieName(), browser, {
+      ...verificationCookieOptions(),
+      maxAge: 7 * 24 * 60 * 60_000,
+    });
+    res.status(201).json({ verificationRequired: true });
+    await sendVerificationLink(normalizedEmail);
   } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      return sendAuthError(
+        res, 409, "An account already exists for this email.", "EMAIL_ALREADY_REGISTERED",
+      );
+    }
     next(error);
   }
 };
@@ -232,8 +257,38 @@ const googleSignin: RequestHandler = async (req, res, next) => {
       return issueSession(res, subjectUser, 200);
     }
 
-    const emailUser = await User.findOne({ email: identity.email });
+    const emailUser = await User.findOne({ email: identity.email })
+      .select("+emailVerificationBrowserHash");
     if (emailUser) {
+      if (emailUser.googleSubject) {
+        return sendAuthError(
+          res, 409, "This email is linked to another Google account.", "GOOGLE_ACCOUNT_CONFLICT",
+        );
+      }
+      if (!emailUser.emailVerifiedAt) {
+        if (identity.authoritativeEmail && emailUser.emailVerificationBrowserHash) {
+          const claimed = await User.db.transaction(async (session) => {
+            const user = await User.findOneAndUpdate(
+              { _id: emailUser._id, email: identity.email, ...pendingVerification },
+              {
+                $set: { googleSubject: identity.subject, emailVerifiedAt: new Date() },
+                $unset: { ...verificationFields, password: 1, passwordResetHash: 1, passwordResetExpiresAt: 1 },
+              },
+              { new: true, session },
+            );
+            if (user) await Session.deleteMany({ userId: user._id }, { session });
+            return user;
+          });
+          if (claimed) return await issueSession(res, claimed, 200);
+          return sendAuthError(
+            res, 409, "The account changed. Please try signing in again.", "GOOGLE_ACCOUNT_CONFLICT",
+          );
+        }
+        return sendAuthError(
+          res, 409, "Use Forgot password on the sign-in page to confirm this email, then try Google again.",
+          "EMAIL_VERIFICATION_REQUIRED",
+        );
+      }
       return sendAuthError(
         res,
         409,
@@ -326,9 +381,19 @@ const googleLink: RequestHandler = async (req, res, next) => {
         "INVALID_CREDENTIALS",
       );
     }
+    if (!user.emailVerifiedAt) {
+      return sendAuthError(
+        res, 403, "Confirm your email before linking Google.", "EMAIL_VERIFICATION_REQUIRED",
+      );
+    }
 
     const update = await User.updateOne(
-      { _id: user._id, googleSubject: { $exists: false } },
+      {
+        _id: user._id,
+        password: user.password,
+        emailVerifiedAt: { $exists: true },
+        googleSubject: { $exists: false },
+      },
       {
         $set: {
           googleSubject: identity.subject,

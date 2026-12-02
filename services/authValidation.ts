@@ -18,6 +18,14 @@ export interface DuplicateEmail {
 export const normalizeEmail = (value: string): string =>
   value.trim().toLowerCase();
 
+const EMAIL_PATTERN = /^[^\s@,;<>:"()\\\x00-\x1f\x7f]+@[^\s@,;<>:"()\\\x00-\x1f\x7f]+\.[^\s@,;<>:"()\\\x00-\x1f\x7f]+$/u;
+
+export const isValidEmail = (value: unknown): value is string => {
+  if (typeof value !== "string") return false;
+  const email = normalizeEmail(value);
+  return email.length <= 254 && EMAIL_PATTERN.test(email);
+};
+
 export const validatePassword = (value: unknown): string => {
   if (typeof value !== "string" || value.length < 12 || value.length > 128) {
     throw new TypeError("Password must contain between 12 and 128 characters.");
@@ -51,4 +59,4 @@ import User from "../models/user.js";
 
 
 export const findUserForPassword = (email: string) =>
-  User.findOne({ email: normalizeEmail(email) }).select("+password");
+  User.findOne({ email: normalizeEmail(email) }).select("+password +emailVerificationBrowserHash");

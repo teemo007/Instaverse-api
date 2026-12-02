@@ -4,8 +4,9 @@ import type { RequestHandler } from "express";
 
 import Session from "../models/session.js";
 import User from "../models/user.js";
-import { normalizeEmail, validatePassword } from "../services/authValidation.js";
+import { isValidEmail, normalizeEmail, validatePassword } from "../services/authValidation.js";
 import { sendEmail } from "../services/email.js";
+import { verificationFields } from "./emailVerification.js";
 
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 const ttlMs = 30 * 60 * 1000;
@@ -14,9 +15,8 @@ const invalidLink = { message: "This password reset link is invalid or has expir
 export const forgotPassword: RequestHandler = async (req, res) => {
   // Respond before any account-specific work, including the email provider call.
   res.status(202).json({ message: "If an account exists, you will receive a reset link." });
-  if (typeof req.body?.email !== "string") return;
+  if (!isValidEmail(req.body?.email)) return;
   const email = normalizeEmail(req.body.email);
-  if (email.length > 254 || !/^[^\s@,;<>:"()\\]+@[^\s@,;<>:"()\\]+\.[^\s@,;<>:"()\\]+$/.test(email)) return;
 
   try {
     const link = new URL("/reset-password", process.env.FRONTEND_ORIGIN);
@@ -58,7 +58,8 @@ export const resetPassword: RequestHandler = async (req, res, next) => {
     const changed = await User.db.transaction(async (session) => {
       const user = await User.findOneAndUpdate(eligible(), {
         $set: { password: hash },
-        $unset: { passwordResetHash: 1, passwordResetExpiresAt: 1 },
+        $min: { emailVerifiedAt: new Date() },
+        $unset: { ...verificationFields, passwordResetHash: 1, passwordResetExpiresAt: 1 },
       }, { session, projection: { _id: 1 } });
       if (!user) return false;
       await Session.deleteMany({ userId: user._id }, { session });
