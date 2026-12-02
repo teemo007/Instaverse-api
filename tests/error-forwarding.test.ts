@@ -47,9 +47,7 @@ test("signin forwards unexpected errors to the shared handler", async () => {
 
 test("getStories forwards unexpected errors to the shared handler", async () => {
   const failure = new Error("database unavailable");
-  mock.method(Story, "find", () => ({
-    populate: async () => { throw failure; },
-  }) as unknown as ReturnType<typeof Story.find>);
+  mock.method(Story.collection, "find", async () => { throw failure; });
   const res = response();
   const capture = nextCapture();
 
@@ -58,6 +56,20 @@ test("getStories forwards unexpected errors to the shared handler", async () => 
   assert.equal(capture.error(), failure);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body, undefined);
+});
+
+test("getStories requests newest posts first with a stable order for equal dates", async () => {
+  const find = mock.method(Story.collection, "find", () => ({ toArray: async () => [] }));
+  const res = response();
+  const capture = nextCapture();
+
+  await getStories({} as Request, res, capture.next);
+
+  assert.equal(capture.error(), undefined);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, []);
+  const sort = find.mock.calls[0]?.arguments[1]?.sort;
+  assert.deepEqual(Object.entries(sort ?? {}), [["postDate", -1], ["_id", -1]]);
 });
 
 test("auth handlers reject malformed request bodies with stable errors", async () => {
