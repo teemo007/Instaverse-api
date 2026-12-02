@@ -7,6 +7,7 @@ export interface GoogleIdentity {
   email: string;
   name: string;
   emailVerified: true;
+  authoritativeEmail: boolean;
 }
 
 export class GoogleIdentityError extends Error {
@@ -52,5 +53,6 @@ export const verifyGoogleCredential = async (
     email,
     name,
     emailVerified: true,
+    authoritativeEmail: email.endsWith("@gmail.com") || Boolean(payload.hd),
   };
 };

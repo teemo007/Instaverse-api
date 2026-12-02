@@ -89,6 +89,7 @@ test("Google credential verification pins the audience and normalizes verified i
     email: "person@example.com",
     name: "Person Name",
     emailVerified: true,
+    authoritativeEmail: false,
   });
 });
 
@@ -174,9 +175,9 @@ test("an existing Google subject signs in without persisting the credential", as
 test("a new verified Google identity creates a passwordless user with a bounded available username", async () => {
   verifyAs({ name: "A".repeat(80) });
   const lookups: unknown[] = [];
-  mock.method(User, "findOne", async (filter: unknown) => {
+  mock.method(User, "findOne", (filter: Record<string, unknown>) => {
     lookups.push(filter);
-    return null;
+    return "googleSubject" in filter ? Promise.resolve(null) : passwordQuery(null);
   });
   mock.method(User, "exists", async () => null);
   let created: Record<string, unknown> | undefined;
@@ -207,10 +208,10 @@ test("a new verified Google identity creates a passwordless user with a bounded 
   assert.equal("credential" in (created ?? {}), false);
 });
 
-test("same-email Google sign-in requests password linking without account details", async () => {
+test("same-email Google sign-in requests password linking for a verified account", async () => {
   verifyAs();
-  mock.method(User, "findOne", async (filter: Record<string, unknown>) =>
-    "googleSubject" in filter ? null : { _id: "hidden-user-id" },
+  mock.method(User, "findOne", (filter: Record<string, unknown>) =>
+    "googleSubject" in filter ? Promise.resolve(null) : passwordQuery({ _id: "hidden-user-id", emailVerifiedAt: new Date() }),
   );
   const res = response();
 
@@ -235,6 +236,7 @@ test("Google linking re-verifies the password and atomically binds the subject",
     username: "Existing",
     email: "person@example.com",
     password: "stored-password-hash",
+    emailVerifiedAt: new Date(),
   };
   const lookups: unknown[] = [];
   mock.method(User, "findOne", (filter: unknown) => {
@@ -269,6 +271,8 @@ test("Google linking re-verifies the password and atomically binds the subject",
   ]);
   assert.deepEqual((update as unknown[])[0], {
     _id: user._id,
+    password: user.password,
+    emailVerifiedAt: { $exists: true },
     googleSubject: { $exists: false },
   });
   assert.deepEqual((update as unknown[])[1], {
@@ -283,6 +287,55 @@ test("Google linking re-verifies the password and atomically binds the subject",
       .emailVerifiedAt instanceof Date,
   );
   assert.equal(JSON.stringify(res.body).includes("stored-password-hash"), false);
+});
+
+test("Google can claim a pending Gmail registration and invalidates the old credentials", async () => {
+  verifyAs({ email: "person@gmail.com" });
+  const pending = { _id: "user", email: "person@gmail.com", emailVerificationBrowserHash: "old-browser" };
+  mock.method(User, "findOne", (filter: Record<string, unknown>) =>
+    "googleSubject" in filter ? Promise.resolve(null) : passwordQuery(pending),
+  );
+  const dbSession = {};
+  mock.method(User.db, "transaction", async (run: (session: object) => Promise<unknown>) => run(dbSession));
+  const claim = mock.method(User, "findOneAndUpdate", async (
+    filter: Record<string, unknown>,
+    update: { $set: Record<string, unknown>; $unset: Record<string, unknown> },
+    options: { session: object },
+  ) => {
+    assert.deepEqual(filter.emailVerifiedAt, { $exists: false });
+    assert.deepEqual(filter.googleSubject, { $exists: false });
+    assert.equal(update.$set.googleSubject, "google-subject-1");
+    assert.equal(update.$unset.password, 1);
+    assert.equal(update.$unset.passwordResetHash, 1);
+    assert.equal(update.$unset.emailVerificationHash, 1);
+    assert.equal(options.session, dbSession);
+    return { ...pending, username: "Person" };
+  });
+  const revoke = mock.method(Session, "deleteMany", async (_filter: object, _options: object) => ({}));
+  mock.method(Session, "create", async (session: unknown) => session);
+  const res = response();
+  await googleSignin({ body: { credential: "valid" } } as Request, res, nextCapture().next);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(claim.mock.callCount(), 1);
+  assert.deepEqual(revoke.mock.calls[0]?.arguments, [{ userId: "user" }, { session: dbSession }]);
+});
+
+test("Google email collisions require mailbox recovery for unverified legacy and third-party accounts", async () => {
+  for (const [email, browserHash] of [
+    ["person@gmail.com", undefined],
+    ["person@example.com", "old-browser"],
+  ]) {
+    verifyAs({ email });
+    mock.method(User, "findOne", (filter: Record<string, unknown>) =>
+      "googleSubject" in filter ? Promise.resolve(null) : passwordQuery({ emailVerificationBrowserHash: browserHash }),
+    );
+    const res = response();
+    await googleSignin({ body: { credential: "valid" } } as Request, res, nextCapture().next);
+    assert.equal(res.statusCode, 409);
+    assert.equal((res.body as { code: string }).code, "EMAIL_VERIFICATION_REQUIRED");
+    mock.restoreAll();
+  }
 });
 
 test("Google linking rejects wrong passwords and subjects already bound elsewhere", async () => {

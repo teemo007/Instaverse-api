@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import bcrypt from "bcryptjs";
 import type { NextFunction, Request, Response } from "express";
+import { OAuth2Client } from "google-auth-library";
 
 import {
   getSession,
@@ -132,7 +133,36 @@ test("sign-up validates input before database access", async () => {
   assert.equal(databaseCalls, 0);
 });
 
-test("sign-up normalizes email, hashes with cost 12, and returns only a public user", async () => {
+test("sign-up sends a verification link and never creates a login session", async (t) => {
+  for (const [name, value] of Object.entries({
+    FRONTEND_ORIGIN: "https://frontend.example",
+    GMAIL_CLIENT_ID: "test-id",
+    GMAIL_CLIENT_SECRET: "test-secret",
+    GMAIL_REFRESH_TOKEN: "test-refresh",
+    GMAIL_USER: "sender@example.test",
+  })) {
+    const original = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (original === undefined) delete process.env[name];
+      else process.env[name] = original;
+    });
+  }
+  mock.method(OAuth2Client.prototype, "getAccessToken", async () => ({ token: "test-access" }));
+  let tokenHash: string | undefined;
+  mock.method(User, "findOneAndUpdate", async (_filter: object, changes: { $set: { emailVerificationHash: string } }) => {
+    tokenHash = changes.$set.emailVerificationHash;
+    return { _id: "507f1f77bcf86cd799439012" };
+  });
+  const delivery = mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const message = Buffer.from(JSON.parse(String(init.body)).raw, "base64url").toString();
+    assert.match(message, /To: kyle@example\.com/);
+    const body = Buffer.from(message.split("\r\n\r\n")[1]!, "base64").toString();
+    const token = /https:\/\/frontend\.example\/verify-email#token=([a-f0-9]{64})/.exec(body)?.[1];
+    assert.ok(token);
+    assert.equal(tokenHash, hashSessionToken(token));
+    return new globalThis.Response();
+  });
   let lookup: unknown;
   let createdUser: unknown;
   let hashRounds: number | undefined;
@@ -151,7 +181,7 @@ test("sign-up normalizes email, hashes with cost 12, and returns only a public u
       ...(value as object),
     };
   });
-  mock.method(Session, "create", async (value: unknown) => value);
+  const session = mock.method(Session, "create", async (value: unknown) => value);
   const res = response();
 
   await signup({
@@ -170,9 +200,26 @@ test("sign-up normalizes email, hashes with cost 12, and returns only a public u
     username: "Kyle",
     email: "kyle@example.com",
     password: "new-hash",
+    emailVerificationBrowserHash: hashSessionToken(String(res.cookies[0]?.[1])),
   });
-  assert.equal(JSON.stringify(res.body).includes("new-hash"), false);
-  assert.equal(res.cookies[0]?.[0], SESSION_COOKIE_NAME);
+  assert.deepEqual(res.body, { verificationRequired: true });
+  assert.equal(res.cookies[0]?.[0], "instaverse_email_verification");
+  assert.equal((res.cookies[0]?.[2] as { httpOnly: boolean }).httpOnly, true);
+  assert.equal(session.mock.callCount(), 0);
+  assert.equal(delivery.mock.callCount(), 1);
+});
+
+test("a new password account cannot sign in before email verification", async () => {
+  mock.method(User, "findOne", () => passwordQuery({
+    password: "stored-hash",
+    emailVerificationBrowserHash: "browser-hash",
+  }));
+  mock.method(bcrypt, "compare", async () => true);
+  const session = mock.method(Session, "create", async () => null);
+  const res = response();
+  await signin({ body: { email: "person@example.com", password: validPassword } } as Request, res, nextCapture().next);
+  assert.equal(res.statusCode, 403);
+  assert.equal(session.mock.callCount(), 0);
 });
 
 test("session restore returns the current public user and CSRF token", async () => {

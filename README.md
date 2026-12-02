@@ -230,4 +230,27 @@ sessions in the same transaction. Links expire after 30 minutes. Both endpoints
 require JSON and share a limit of five requests per IP per 15 minutes.
 
 Set `PASSWORD_RESET_TEST_URI` to a local MongoDB replica set to include the
-database-backed recovery test in `npm test`. It uses a fresh temporary database.
+database-backed recovery and email verification tests in `npm test`. Each test
+uses a fresh temporary database.
+
+## Password sign-up verification
+
+Deploy the frontend verification pages before enabling this API version.
+The API reuses the Gmail configuration above and requires the unique email
+index from `npm run create:user-indexes`.
+
+- `POST /user/signup` returns 201 with `{ "verificationRequired": true }` and
+  a temporary browser cookie. New password accounts can sign in after verification.
+- The email links to `/verify-email#token=...`. Confirming in the registration
+  browser posts `{ "token": "..." }` to `/user/verify-email`. The endpoint returns
+  204 when verified, 410 when the link expired, and 400 when the token or
+  browser proof is missing or invalid. Links last 24 hours and are single use.
+- `POST /user/resend-verification` accepts `{ "email": "..." }` and responds
+  uniformly with 202. Requests are limited by IP and sends are limited to one
+  per minute per email. A new link replaces the previous one.
+- Use **Forgot password** to finish from another browser. A successful reset
+  verifies mailbox ownership, changes the password and revokes previous sessions.
+  Existing password accounts can still sign in. If Google sign-in finds an
+  existing unverified account, use mailbox recovery before linking. For a new
+  pending registration, Google can establish ownership of a Gmail or Workspace
+  address and atomically discard the pending password and tokens.

@@ -45,5 +45,5 @@ test("password authentication explicitly selects the hidden hash", () => {
   const query = findUserForPassword(" Person@Example.COM ");
 
   assert.deepEqual(query.getQuery(), { email: "person@example.com" });
-  assert.deepEqual(query.projection(), { "+password": 1 });
+  assert.deepEqual(query.projection(), { "+password": 1, "+emailVerificationBrowserHash": 1 });
 });

@@ -94,6 +94,7 @@ test("reset token lifecycle, concurrent consumption and session revocation", { s
   assert.equal((await reset(current)).code, 400);
   const updated = await User.findById(user._id).select("+password +passwordResetHash");
   assert.ok(await bcrypt.compare(password, updated!.password!));
+  assert.ok(updated?.emailVerifiedAt instanceof Date);
   assert.equal(updated?.passwordResetHash, undefined);
   assert.equal(await resolveSession(sessions[0].sessionToken), null);
   assert.equal(await resolveSession(sessions[1].sessionToken), null);
