@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { socialFixture, socialUri } from "./socialFixture.js";
+
+test("private polling chat on a MongoDB replica set", { skip: !socialUri }, async t => {
+  const { app, a, b, c } = await socialFixture(t);
+  const inbox = "/conversations";
+  const open = (who: typeof a, peer: string) => who.post(inbox, { peerId: peer });
+  const friends = async () => {
+    await a.post("/friends/requests/" + b.id).expect(200);
+    await b.post("/friends/requests/" + a.id + "/accept").expect(200);
+  };
+  await app.get(inbox).expect("Cache-Control", "no-store").expect(401);
+  await open(a, b.id).expect(404);
+  await friends();
+  const [first, second] = await Promise.all([open(a, b.id).expect(200), open(b, a.id).expect(200)]);
+  assert.equal(first.body.id, second.body.id);
+  const base = inbox + "/" + first.body.id;
+  const messages = base + "/messages";
+  const read = base + "/read";
+  const send = (who: typeof a, key: string, text: string) => who.post(messages, { clientMessageId: key, text });
+
+  const [original, retry] = await Promise.all([send(a, "one", "hello").expect(200), send(a, "one", "hello").expect(200)]);
+  assert.deepEqual(original.body, retry.body);
+  assert.equal(original.body.sequence, 1);
+  await send(a, "one", "different").expect(409);
+  await send(b, "invalid-unicode", "\ud800").expect(400);
+  await send(b, "empty", "  ").expect(400);
+  await send(b, "large", "x".repeat(2001)).expect(400);
+  await b.post(messages, { text: "no key" }).expect(400);
+  const listing = (await b.get(inbox).expect(200)).body;
+  assert.equal(listing.length, 1);
+  assert.equal(listing[0].unreadCount, 1);
+  assert.equal(listing[0].lastMessage.text, "hello");
+  assert.deepEqual((await c.get(inbox)).body, []);
+  await c.get(messages).expect(404);
+  await send(c, "other", "secret").expect(404);
+  await c.post(read, { sequence: 1 }).expect(404);
+  await Promise.all([b.post(read, { sequence: 1 }).expect(204), send(a, "two", "later 😀").expect(200)]);
+  assert.equal((await b.get(inbox)).body[0].unreadCount, 1);
+  await b.post(read, { sequence: 9999 }).expect(400);
+  for (let i = 3; i <= 34; i++) await send(i % 2 ? a : b, String(i), "message " + i).expect(200);
+  const seq = (rows: { sequence: number }[]) => rows.map(row => row.sequence);
+  const recent = (await a.get(messages).expect(200)).body;
+  assert.equal(recent.length, 30);
+  assert.equal(recent[0].sequence, 5);
+  assert.deepEqual(seq((await a.get(messages + "?before=5")).body), [1, 2, 3, 4]);
+  const page1 = (await b.get(messages + "?after=0")).body;
+  const page2 = (await b.get(messages + "?after=30")).body;
+  assert.deepEqual(seq([...page1, ...page2]), Array.from({ length: 34 }, (_, i) => i + 1));
+  await a.get(messages + "?before=3&after=1").expect(400);
+
+  await a.del("/friends/" + b.id).expect(204);
+  await a.get(messages).expect(404);
+  assert.deepEqual((await b.get(inbox)).body, []);
+  await friends();
+  assert.equal((await a.get(messages + "?after=33")).body[0].sequence, 34);
+  const [_, raced] = await Promise.all([b.post("/friends/blocks/" + a.id).expect(204), send(a, "race", "racing")]);
+  assert.ok([200, 404].includes(raced.status));
+  await send(a, "blocked", "blocked").expect(404);
+  await b.get(messages + "?after=30").expect(404);
+  await a.post(read, { sequence: 34 }).expect(404);
+  assert.deepEqual((await a.get(inbox)).body, []);
+  await b.del("/friends/blocks/" + a.id).expect(204);
+  await friends();
+  const lastPage = (await b.get(messages + "?after=34")).body;
+  assert.equal(lastPage.length, Number(raced.status === 200));
+});
+
+test("chat requires CSRF and rate limits sends per account", { skip: !socialUri }, async t => {
+  const { a, b } = await socialFixture(t);
+  await a.post("/friends/requests/" + b.id).expect(200);
+  await b.post("/friends/requests/" + a.id + "/accept").expect(200);
+  await a.post("/conversations", { peerId: b.id }).unset("X-CSRF-Token").expect(403);
+  const { body } = await a.post("/conversations", { peerId: b.id }).expect(200);
+  const path = "/conversations/" + body.id + "/messages";
+  const payload = { clientMessageId: "same", text: "hello" };
+  await a.post(path, payload).unset("X-CSRF-Token").expect("Cache-Control", "no-store").expect(403);
+  for (let i = 0; i < 30; i++) await a.post(path, payload).expect(200);
+  await a.post(path, payload).expect(429);
+  await b.post(path, payload).expect(200);
+  assert.equal((await b.get(path)).body.length, 2);
+});

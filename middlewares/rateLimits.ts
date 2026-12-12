@@ -27,3 +27,14 @@ export const passwordRateLimit = rateLimit({
   ...sharedOptions,
   limit: 5,
 });
+
+export const accountRateLimit = () => rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  keyGenerator: req => req.userId!,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many requests.", code: "RATE_LIMITED" },
+});
+
+export const searchRateLimit = accountRateLimit();

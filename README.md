@@ -279,3 +279,34 @@ index from `npm run create:user-indexes`.
   existing unverified account, use mailbox recovery before linking. For a new
   pending registration, Google can establish ownership of a Gmail or Workspace
   address and atomically discard the pending password and tokens.
+
+### Friends and private conversations
+
+Use the existing session cookie on all routes. Writes require the normal origin and
+CSRF headers. Send JSON for conversation writes. User IDs identify people even
+when usernames match.
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /user/search?q=prefix` | Literal username prefix, up to 20 public profiles |
+| `GET /friends`, `GET /friends/requests` | Friends, or incoming and outgoing requests |
+| `POST /friends/requests/:peer` | Send a request, returning its current state |
+| `POST /friends/requests/:peer/accept`, `/decline`, `/cancel` | Accept or decline an incoming request, or cancel an outgoing request |
+| `DELETE /friends/:peer` | Remove a friendship |
+| `POST /friends/blocks/:peer`, `DELETE /friends/blocks/:peer` | Set or clear your own block |
+| `POST /conversations` | Open the unique conversation with `{ "peerId": "…" }`; returns `{ "id": "…" }` |
+| `GET /conversations` | Inbox with peer ID, last message and incoming unread count |
+| `POST /conversations/:id/messages` | Send `{ "clientMessageId": "…", "text": "…" }`; reuse the same ID and text after a timeout |
+| `GET /conversations/:id/messages` | Up to 30 messages in ascending sequence order. Use `before=N` for older messages or `after=N` for polling. Both bounds are exclusive. |
+| `POST /conversations/:id/read` | Mark incoming messages through `{ "sequence": 42 }` as read |
+
+Generate a client message ID of 1–128 ASCII letters, digits, underscores or
+hyphens (a UUID works). Messages accept up to 2,000 Unicode code points.
+Search and send have separate per-account limits of 30 requests per minute.
+After a full polling page, request the next page using its final sequence.
+
+Removing a friend or blocking hides the conversation for both participants.
+Re-establishing the friendship restores history. The API processes message text
+in plaintext. Use HTTPS in production. Chat responses set `Cache-Control: no-store`.
+Set `SOCIAL_TEST_URI` to a loopback MongoDB replica set to run these HTTP
+integration tests locally. Each suite uses its own temporary database.
