@@ -28,9 +28,9 @@ export const passwordRateLimit = rateLimit({
   limit: 5,
 });
 
-export const accountRateLimit = () => rateLimit({
+export const accountRateLimit = (limit = 30) => rateLimit({
   windowMs: 60_000,
-  limit: 30,
+  limit,
   keyGenerator: req => req.userId!,
   standardHeaders: true,
   legacyHeaders: false,
@@ -38,3 +38,4 @@ export const accountRateLimit = () => rateLimit({
 });
 
 export const searchRateLimit = accountRateLimit();
+export const profileRateLimit = accountRateLimit(60);

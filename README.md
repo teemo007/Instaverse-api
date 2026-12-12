@@ -289,6 +289,7 @@ when usernames match.
 | Method and path | Behavior |
 | --- | --- |
 | `GET /user/search?q=prefix` | Literal username prefix, up to 20 public profiles |
+| `GET /user/:id` | `{ id, username, relationship }`, where `relationship` is `self`, `none`, `incoming`, `outgoing`, `friends` or `blocked` |
 | `GET /friends`, `GET /friends/requests` | Friends, or incoming and outgoing requests |
 | `POST /friends/requests/:peer` | Send a request, returning its current state |
 | `POST /friends/requests/:peer/accept`, `/decline`, `/cancel` | Accept or decline an incoming request, or cancel an outgoing request |
@@ -302,8 +303,12 @@ when usernames match.
 
 Generate a client message ID of 1–128 ASCII letters, digits, underscores or
 hyphens (a UUID works). Messages accept up to 2,000 Unicode code points.
-Search and send have separate per-account limits of 30 requests per minute.
+Search and send have separate per-account limits of 30 requests per minute,
+and profile lookups allow 60 per minute.
 After a full polling page, request the next page using its final sequence.
+
+`blocked` means the viewer blocked that user. A block set only by the other user
+reads as `none`, and a new request then returns 403.
 
 Removing a friend or blocking hides the conversation for both participants.
 Re-establishing the friendship restores history. The API processes message text
