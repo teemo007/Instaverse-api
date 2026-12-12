@@ -10,11 +10,13 @@ import User from "../models/user.js";
 const router = Router();
 router.use(authentication, requireCsrf);
 
+const userId = (raw: unknown) =>
+  typeof raw === "string" && /^[a-f0-9]{24}$/i.test(raw) ? raw.toLowerCase() : null;
+
 export function peerId(me: string, raw: unknown) {
-  if (typeof raw !== "string" || !/^[a-f0-9]{24}$/i.test(raw) || raw.toLowerCase() === me) {
-    throw new HttpError(400, "Invalid peer.");
-  }
-  return raw.toLowerCase();
+  const id = userId(raw);
+  if (!id || id === me) throw new HttpError(400, "Invalid peer.");
+  return id;
 }
 
 function participants(req: Request) {
@@ -30,6 +32,28 @@ export const searchUsers = asyncRoute(async (req, res) => {
   const rows = await User.find({ _id: { $ne: req.userId }, username: new RegExp("^" + escaped, "i") })
     .select("username").sort({ username: 1, _id: 1 }).limit(20).lean();
   res.json(rows.map(row => ({ id: String(row._id), username: row.username })));
+});
+
+type FriendshipRow = { requester: string; status: string; blockedBy?: string[] };
+
+function relationship(me: string, row: FriendshipRow | null) {
+  switch (row?.status) {
+    case "pending": return row.requester === me ? "outgoing" : "incoming";
+    case "accepted": return "friends";
+    // A block by the other person alone reads as "none" so the profile does not reveal it.
+    case "blocked": return row.blockedBy?.includes(me) ? "blocked" : "none";
+    default: return "none";
+  }
+}
+
+export const getProfile = asyncRoute(async (req, res) => {
+  const me = req.userId!;
+  const id = userId(req.params.id);
+  if (!id) throw new HttpError(400, "Invalid user.");
+  const user = await User.findById(id).select("username").lean();
+  if (!user) throw new HttpError(404, "User not found.");
+  const row = id === me ? null : await Friendship.findById(pairId(me, id)).lean();
+  res.json({ id, username: user.username, relationship: id === me ? "self" : relationship(me, row) });
 });
 
 const listRelationships = (pending: boolean) => asyncRoute(async (req, res) => {

@@ -3,6 +3,7 @@ import authentication from "../middlewares/authentication.js";
 import { requireCsrf } from "../middlewares/csrf.js";
 import {
   authRateLimit,
+  profileRateLimit,
   searchRateLimit,
   passwordRateLimit,
   recoveryRateLimit,
@@ -21,7 +22,7 @@ import {
   signup,
 } from "../controllers/users.js";
 
-import { searchUsers } from "./friends.js";
+import { getProfile, searchUsers } from "./friends.js";
 
 const router = Router();
 router.get("/search", authentication, searchRateLimit, searchUsers);
@@ -37,5 +38,7 @@ router.post("/google", requireJson, authRateLimit, googleSignin);
 router.post("/google/link", requireJson, passwordRateLimit, googleLink);
 router.get("/session", getSession);
 router.post("/signout", authentication, requireCsrf, requireJson, signout);
+// Registered last so fixed paths such as /session and /search win.
+router.get("/:id", authentication, profileRateLimit, getProfile);
 
 export default router;
