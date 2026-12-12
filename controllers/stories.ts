@@ -102,25 +102,33 @@ const deleteStory: RequestHandler = async (req, res, next) => {
 
 const likeStory: RequestHandler = async (req, res, next) => {
   const { id } = req.params;
+  const { userId } = req;
 
-  if (!req.userId) return res.json({ message: "Unauthenticated User" });
+  if (!userId) return res.json({ message: "Unauthenticated User" });
 
   if (!id || !mongoose.Types.ObjectId.isValid(id)) {
     return res.status(404).send("This id doesn't belong to any story");
   }
 
   try {
-    const story = await Story.findById(id);
+    const story = await Story.findByIdAndUpdate(id, [{
+      $set: {
+        likes: {
+          $let: {
+            vars: { currentLikes: { $ifNull: ["$likes", []] } },
+            in: {
+              $cond: [
+                { $in: [userId, "$$currentLikes"] },
+                { $filter: { input: "$$currentLikes", as: "like", cond: { $ne: ["$$like", userId] } } },
+                { $concatArrays: ["$$currentLikes", [userId]] },
+              ],
+            },
+          },
+        },
+      },
+    }], { new: true });
     if (!story) return res.status(404).json({ message: "Story not found." });
-    const index = story.likes.findIndex((id) => id === String(req.userId));
-    if (index === -1) {
-      story.likes.push(req.userId);
-    } else {
-      story.likes = story.likes.filter((id) => id !== String(req.userId));
-    }
-
-    const updateStory = await Story.findByIdAndUpdate(id, story, { new: true });
-    res.json(updateStory);
+    res.json(story);
   } catch (error) {
     next(error);
   }
