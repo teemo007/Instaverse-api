@@ -274,7 +274,7 @@ const googleSignin: RequestHandler = async (req, res, next) => {
                 $set: { googleSubject: identity.subject, emailVerifiedAt: new Date() },
                 $unset: { ...verificationFields, password: 1, passwordResetHash: 1, passwordResetExpiresAt: 1 },
               },
-              { new: true, session },
+              { returnDocument: "after", session },
             );
             if (user) await Session.deleteMany({ userId: user._id }, { session });
             return user;

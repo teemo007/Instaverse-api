@@ -199,8 +199,7 @@ test("a new verified Google identity creates a passwordless user with a bounded 
     { email: "person@example.com" },
   ]);
   assert.equal(res.statusCode, 201);
-  assert.equal(typeof created?.username, "string");
-  assert.ok((created?.username as string).length <= 50);
+  assert.ok(typeof created?.username === "string" && created.username.length <= 50);
   assert.equal(created?.email, "person@example.com");
   assert.equal(created?.googleSubject, "google-subject-1");
   assert.ok(created?.emailVerifiedAt instanceof Date);

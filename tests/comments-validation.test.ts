@@ -37,15 +37,7 @@ const invoke = async (
   return forwarded;
 };
 
-// A thenable query whose .populate() calls chain and finally resolve to `value`.
-const query = (value: unknown) => {
-  const chain = {
-    populate: () => chain,
-    session: () => chain,
-    then: (resolve: (result: unknown) => unknown) => resolve(value),
-  };
-  return chain;
-};
+const query = (value: unknown) => ({ session: async () => value });
 
 const captureSaves = () => {
   const saved: Array<Record<string, unknown>> = [];

@@ -18,6 +18,7 @@ export interface DuplicateEmail {
 export const normalizeEmail = (value: string): string =>
   value.trim().toLowerCase();
 
+// oxlint-disable-next-line no-control-regex -- Reject control characters in email addresses.
 const EMAIL_PATTERN = /^[^\s@,;<>:"()\\\x00-\x1f\x7f]+@[^\s@,;<>:"()\\\x00-\x1f\x7f]+\.[^\s@,;<>:"()\\\x00-\x1f\x7f]+$/u;
 
 export const isValidEmail = (value: unknown): value is string => {

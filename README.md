@@ -4,7 +4,7 @@ Express + TypeScript API for [Instaverse](https://github.com/teemo007/Instaverse
 It supports password and Google authentication through revocable MongoDB
 sessions, plus direct-to-ImageKit story uploads.
 
-Use Node.js 20.9 or later. Copy `.env.example` to `.env` locally and provide
+Use Node.js 24 to match CI. Copy `.env.example` to `.env` locally and provide
 values through Render environment variables in production. Never put MongoDB,
 ImageKit, or other server credentials in the Vite environment.
 
@@ -104,6 +104,12 @@ npm test
 npm run typecheck
 npm run build
 ```
+
+GitHub Actions runs lint, type checking, the build, tests, and a dependency
+audit on pull requests to `main` and pushes to `main`. Run `npm run lint` and
+`npm audit --audit-level=high` locally to reproduce those checks. The test job
+sets `PASSWORD_RESET_TEST_URI` and `STORY_DELETION_TEST_URI` to a temporary
+MongoDB replica set on the runner so integration tests run on every CI build.
 
 Before enabling the unique normalized-email index, run the read-only preflight:
 

@@ -21,7 +21,7 @@ const userSchema = new mongoose.Schema<IUser>({
     type: String,
     trim: true,
     lowercase: true,
-    match: [/.+\@.+\..+/, "Please enter a valid email address"],
+    match: [/.+@.+\..+/, "Please enter a valid email address"],
     required: true,
   },
   password: { type: String, required: false, select: false },

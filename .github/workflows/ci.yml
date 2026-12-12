@@ -1,0 +1,83 @@
+name: API CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, typecheck and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+
+  test:
+    name: Unit and integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Start the MongoDB replica set
+        run: |
+          docker run --detach --name ci-mongo --publish 127.0.0.1:27017:27017 mongo:8.0.40 --replSet ci --bind_ip_all
+
+          mongo_shell() {
+            docker exec ci-mongo mongosh --quiet \
+              'mongodb://127.0.0.1:27017/admin?directConnection=true&serverSelectionTimeoutMS=1000' --eval "$1"
+          }
+
+          wait_for_mongo() {
+            for ((attempt = 0; attempt < 30; attempt++)); do
+              if mongo_shell "$1" > /dev/null 2>&1; then
+                return 0
+              fi
+              sleep 1
+            done
+            docker logs ci-mongo
+            return 1
+          }
+
+          wait_for_mongo 'quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)'
+          mongo_shell 'rs.initiate({ _id: "ci", members: [{ _id: 0, host: "127.0.0.1:27017" }] })'
+          wait_for_mongo 'quit(db.hello().isWritablePrimary ? 0 : 1)'
+      - run: npm test
+        env:
+          PASSWORD_RESET_TEST_URI: mongodb://127.0.0.1:27017/?replicaSet=ci&directConnection=true
+          STORY_DELETION_TEST_URI: mongodb://127.0.0.1:27017/?replicaSet=ci&directConnection=true
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm audit --audit-level=high

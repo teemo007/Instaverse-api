@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import type { RequestHandler } from "express";
+import type { Types } from "mongoose";
 
 import Session from "../models/session.js";
 import User from "../models/user.js";
@@ -56,7 +57,7 @@ export const resetPassword: RequestHandler = async (req, res, next) => {
     if (!await User.exists(eligible())) return res.status(400).json(invalidLink);
     const hash = await bcrypt.hash(password, 12);
     const changed = await User.db.transaction(async (session) => {
-      const user = await User.findOneAndUpdate(eligible(), {
+      const user = await User.findOneAndUpdate<{ _id: Types.ObjectId }>(eligible(), {
         $set: { password: hash },
         $min: { emailVerifiedAt: new Date() },
         $unset: { ...verificationFields, passwordResetHash: 1, passwordResetExpiresAt: 1 },
