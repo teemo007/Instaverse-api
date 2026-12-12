@@ -62,13 +62,12 @@ try {
   process.exitCode = 1;
 } finally {
   for (const uploadedFileId of uploadedFileIds) {
-    try {
-      const cleanup = await fetch(`https://api.imagekit.io/v1/files/${encodeURIComponent(uploadedFileId)}`, {
-        method: "DELETE", headers: privateHeaders(), signal: AbortSignal.timeout(15000),
-      });
-      if (!cleanup.ok) throw new Error();
+    const cleanup = await fetch(`https://api.imagekit.io/v1/files/${encodeURIComponent(uploadedFileId)}`, {
+      method: "DELETE", headers: privateHeaders(), signal: AbortSignal.timeout(15000),
+    }).catch(() => null);
+    if (cleanup?.ok) {
       console.log("Temporary verification image removed from ImageKit.");
-    } catch {
+    } else {
       console.error(`Unable to remove verification file ${uploadedFileId}. Remove imagekit-verification from the verification folder in ImageKit.`);
       process.exitCode = 1;
     }

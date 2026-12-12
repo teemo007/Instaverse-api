@@ -204,7 +204,7 @@ test("sign-up sends a verification link and never creates a login session", asyn
   });
   assert.deepEqual(res.body, { verificationRequired: true });
   assert.equal(res.cookies[0]?.[0], "instaverse_email_verification");
-  assert.equal((res.cookies[0]?.[2] as { httpOnly: boolean }).httpOnly, true);
+  assert.equal((res.cookies[0]?.[2] as { httpOnly: boolean } | undefined)?.httpOnly, true);
   assert.equal(session.mock.callCount(), 0);
   assert.equal(delivery.mock.callCount(), 1);
 });

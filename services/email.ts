@@ -1,5 +1,6 @@
 import { OAuth2Client } from "google-auth-library";
 
+// oxlint-disable-next-line no-control-regex -- Reject control characters in mail headers.
 const mailbox = /^[^\s@,;<>:"()\\\x00-\x1f\x7f]+@[^\s@,;<>:"()\\\x00-\x1f\x7f]+$/u;
 
 export async function sendEmail(to: string, subject: string, text: string): Promise<void> {

@@ -10,6 +10,7 @@
     "dev": "tsx watch app.ts",
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings app.ts createApp.ts config controllers middlewares models routes scripts services tests types",
     "check:duplicate-emails": "tsx scripts/check-duplicate-emails.ts",
     "create:user-indexes": "tsx scripts/create-user-indexes.ts",
     "cleanup:orphan-comments": "tsx scripts/cleanup-orphan-comments.ts",
@@ -17,7 +18,7 @@
     "migrate:images": "tsx scripts/migrate-images.js"
   },
   "engines": {
-    "node": ">=20.9.0 <25.0.0"
+    "node": "^20.19.0 || >=22.12.0 <25.0.0"
   },
   "author": "zijie",
   "license": "ISC",
@@ -31,7 +32,7 @@
     "google-auth-library": "^10.9.1",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^8.24.6",
+    "mongoose": "^9.13.4",
     "proxy-addr": "^2.0.8",
     "sharp": "^0.35.5"
   },
@@ -44,6 +45,7 @@
     "@types/node": "^20.19.43",
     "@types/supertest": "^7.2.1",
     "nodemon": "^3.1.14",
+    "oxlint": "1.97.0",
     "supertest": "^7.3.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"

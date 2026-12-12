@@ -132,55 +132,12 @@ const likeStory: RequestHandler = async (req, res, next) => {
           },
         },
       },
-    }], { new: true });
+    }], { returnDocument: "after", updatePipeline: true });
     if (!story) return res.status(404).json({ message: "Story not found." });
     res.json(story);
   } catch (error) {
     next(error);
   }
-};
-
-const createComment: RequestHandler = async (req, res) => {
-  const { id } = req.params;
-
-  const content = req.body;
-
-  if (!req.userId) return res.json({ message: "Unauthenticated User" });
-
-  if (!id || !mongoose.Types.ObjectId.isValid(id)) {
-    return res.status(404).send("This id doesn't belong to any story");
-  }
-  const newComment = await Comment.create({
-    ...content,
-    story_id: id,
-    user_id: req.userId,
-    createdAt: new Date().toISOString(),
-  });
-  let updateStory: unknown;
-  try {
-    await newComment.save();
-    const story = await Story.findById(id);
-    if (!story) return res.status(404).json({ message: "Story not found." });
-
-    story.comments.push(newComment._id);
-
-    updateStory = await Story.findByIdAndUpdate(id, story, {
-      new: true,
-    }).populate({
-      path: "comments",
-      populate: {
-        path: "user_id",
-        select: "username",
-      },
-    });
-    console.log(updateStory);
-
-    res.status(201).json(updateStory);
-  } catch (error: unknown) {
-    res.status(409).json({ message: error instanceof Error ? error.message : "Unknown error" });
-  }
-
-  res.json(updateStory);
 };
 
 export {
@@ -189,5 +146,4 @@ export {
   updateStory,
   deleteStory,
   likeStory,
-  //createComment,
 };
