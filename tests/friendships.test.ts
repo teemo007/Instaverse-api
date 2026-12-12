@@ -5,7 +5,9 @@ import { socialFixture, socialUri } from "./socialFixture.js";
 test("friendship requests, search, authorization and independent blocks", { skip: !socialUri }, async t => {
   const { app, a, b, c } = await socialFixture(t);
   await app.get("/friends").expect(401);
-  assert.deepEqual((await b.get("/user/search?q=A.").expect(200)).body, [{ id: a.id, username: "A.test" }]);
+  assert.deepEqual((await c.get("/user/search?q=A.").expect(200)).body, [{ id: a.id, username: "A.test" }]);
+  await b.get("/user/search?q=%00").expect(400);
+  assert.deepEqual((await a.get("/friends/REQUESTS").expect(200)).body, { incoming: [], outgoing: [] });
   await a.post("/friends/requests/" + a.id).expect(400);
   const requests = (id: string) => "/friends/requests/" + id;
   await Promise.all([a.post(requests(b.id)).expect(200), b.post(requests(a.id)).expect(200)]);
@@ -27,7 +29,7 @@ test("friendship requests, search, authorization and independent blocks", { skip
   await a.post(requests(b.id)).expect(403);
   await b.del("/friends/blocks/" + a.id).expect(204);
   await a.post(requests(b.id)).expect(200);
-  for (let i = 0; i < 30; i++) await c.get("/user/search?q=A").expect(200);
+  for (let i = 0; i < 29; i++) await c.get("/user/search?q=A").expect(200);
   await c.get("/user/search?q=A").expect(429);
   await a.get("/user/search?q=A").expect(200);
 });

@@ -25,16 +25,15 @@ function participants(req: Request) {
 
 export const searchUsers = asyncRoute(async (req, res) => {
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
-  if (!q || q.length > 50) throw new HttpError(400, "Provide a username prefix.");
+  if (!q || q.length > 50 || q.includes("\0")) throw new HttpError(400, "Provide a username prefix.");
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const rows = await User.find({ _id: { $ne: req.userId }, username: new RegExp("^" + escaped, "i") })
     .select("username").sort({ username: 1, _id: 1 }).limit(20).lean();
   res.json(rows.map(row => ({ id: String(row._id), username: row.username })));
 });
 
-router.get(["/", "/requests"], asyncRoute(async (req, res) => {
+const listRelationships = (pending: boolean) => asyncRoute(async (req, res) => {
   const me = req.userId!;
-  const pending = req.path.replace(/\/$/, "") === "/requests";
   const rows = await Friendship.find({ status: pending ? "pending" : "accepted",
     $or: [{ requester: me }, { recipient: me }] }).lean();
   const peer = (row: typeof rows[number]) => row.requester === me ? row.recipient : row.requester;
@@ -45,7 +44,10 @@ router.get(["/", "/requests"], asyncRoute(async (req, res) => {
     incoming: list(rows.filter(row => row.recipient === me)),
     outgoing: list(rows.filter(row => row.requester === me)),
   } : list(rows));
-}));
+});
+
+router.get("/", listRelationships(false));
+router.get("/requests", listRelationships(true));
 
 router.post("/requests/:peer", asyncRoute(async (req, res) => {
   const { me, peer, _id } = participants(req);
