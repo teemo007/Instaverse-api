@@ -37,25 +37,17 @@ const CommentController: Record<
     if (content === null) return rejectInvalidContent(res);
 
     try {
-      if (!(await Story.exists({ _id: story_id }))) {
-        return res.status(404).json({ message: "Story not found." });
-      }
-
-      const newComment = new Comment({
-        content,
-        story_id: story_id,
-        user_id: req.userId,
+      const savedComment = await mongoose.connection.transaction(async (session) => {
+        const comment = new Comment({ content, story_id, user_id: req.userId });
+        const { matchedCount } = await Story.updateOne(
+          { _id: story_id }, { $push: { comments: comment._id } }, { session },
+        );
+        if (!matchedCount) return null;
+        return comment.save({ session });
       });
-      const savedComment = await newComment.save();
-      const populatedComment = await Comment.findById(
-        savedComment._id
-      ).populate("user_id", "username");
-
-      await Story.findByIdAndUpdate(
-        story_id,
-        { $push: { comments: savedComment._id } },
-        { new: true }
-      );
+      if (!savedComment) return res.status(404).json({ message: "Story not found." });
+      savedComment.$session(null);
+      const populatedComment = await savedComment.populate("user_id", "username");
 
       res.status(201).json(populatedComment);
     } catch (error: unknown) {
@@ -82,34 +74,36 @@ const CommentController: Record<
     if (content === null) return rejectInvalidContent(res);
 
     try {
-      // The parent must exist and belong to the same story the reply is posted under.
-      const parent = await Comment.exists({ _id: parentCommentId, story_id });
-      if (!parent) {
+      const savedReply = await mongoose.connection.transaction(async (session) => {
+        // Old orphaned comments can still exist until the cleanup runs.
+        if (!(await Story.exists({ _id: story_id }).session(session))) return null;
+        const reply = new Comment({ story_id, user_id: userId, content, parentId: parentCommentId });
+        const { matchedCount } = await Comment.updateOne(
+          { _id: parentCommentId, story_id }, { $push: { replies: reply._id } }, { session },
+        );
+        if (!matchedCount) return null;
+        return reply.save({ session });
+      });
+      if (!savedReply) {
         return res.status(404).json({ message: "Parent comment not found" });
       }
 
-      const reply = new Comment({
-        story_id,
-        user_id: userId,
-        content,
-        parentId: parentCommentId,
-      });
-      const savedReply = await reply.save();
-      const populatedReply = await Comment.findById(savedReply._id)
-        .populate({
+      savedReply.$session(null);
+      const populatedReply = await savedReply.populate([
+        {
           path: "user_id",
           select: "-_id username",
-        })
-        .populate({
+        },
+        {
           path: "parentId",
           select: "-_id user_id",
           populate: {
-            path: "user_id", 
+            path: "user_id",
             select: "-_id username", 
           },
-        });
+        },
+      ]);
 
-      if (!populatedReply) return res.status(500).json({ message: "Error adding reply: Unknown error" });
       const rawReply = populatedReply.toObject() as unknown as Record<string, unknown> & {
         parentId?: { user_id?: { username?: string } | null } | null;
       };
@@ -118,12 +112,6 @@ const CommentController: Record<
         // The parent's author may have been deleted; mirror getRepliesForComment.
         parentId: rawReply.parentId?.user_id?.username ?? "Unknown",
       };
-
-      await Comment.findByIdAndUpdate(
-        parentCommentId,
-        { $push: { replies: savedReply._id } }
-        //{ new: true } // Return the updated document
-      );
 
       res.status(201).json(plainReply);
     } catch (error: unknown) {

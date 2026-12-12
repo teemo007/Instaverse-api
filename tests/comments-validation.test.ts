@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
+import mongoose, { type ClientSession } from "mongoose";
 
 import CommentController from "../controllers/comments.js";
 import Comment from "../models/comment.js";
@@ -11,6 +12,7 @@ const otherStoryId = "507f1f77bcf86cd799439099";
 const parentId = "507f191e810c19729de860ea";
 const userId = "507f1f77bcf86cd799439012";
 const forgedId = "507f1f77bcf86cd799439013";
+const session = {} as ClientSession;
 
 const response = () => {
   const result = {
@@ -39,6 +41,7 @@ const invoke = async (
 const query = (value: unknown) => {
   const chain = {
     populate: () => chain,
+    session: () => chain,
     then: (resolve: (result: unknown) => unknown) => resolve(value),
   };
   return chain;
@@ -46,7 +49,8 @@ const query = (value: unknown) => {
 
 const captureSaves = () => {
   const saved: Array<Record<string, unknown>> = [];
-  mock.method(Comment.prototype, "save", async function (this: InstanceType<typeof Comment>) {
+  mock.method(Comment.prototype, "save", async function (this: InstanceType<typeof Comment>, options: { session?: ClientSession }) {
+    assert.equal(options?.session, session);
     saved.push(this.toObject() as unknown as Record<string, unknown>);
     return this;
   });
@@ -55,10 +59,13 @@ const captureSaves = () => {
 
 afterEach(() => mock.restoreAll());
 
+const mockTransaction = () => mock.method(mongoose.connection, "transaction", (run: (session: ClientSession) => Promise<unknown>) => run(session));
+
 test("new comments keep only the text and ignore injected fields", async () => {
-  mock.method(Story, "exists", async () => ({ _id: storyId }));
-  mock.method(Story, "findByIdAndUpdate", async () => null);
-  mock.method(Comment, "findById", () => query({ content: "nice" }));
+  mockTransaction();
+  const update = mock.method(Story, "updateOne", async () => ({ matchedCount: 1 }));
+  mock.method(Comment, "findById", () => assert.fail("Use the committed comment for the response"));
+  mock.method(Comment.prototype, "populate", async function (this: InstanceType<typeof Comment>) { return this; });
   const saved = captureSaves();
   const res = response();
 
@@ -87,6 +94,9 @@ test("new comments keep only the text and ignore injected fields", async () => {
   assert.equal(comment.parentId, null);
   assert.deepEqual(comment.replies, []);
   assert.ok((comment.createdAt as Date).getFullYear() > 2000);
+  assert.deepEqual(update.mock.calls[0]?.arguments, [
+    { _id: storyId }, { $push: { comments: comment._id } }, { session },
+  ]);
 });
 
 test("comments and replies reject missing, blank, non-string or oversized text", async () => {
@@ -117,7 +127,8 @@ test("comments and replies reject missing, blank, non-string or oversized text",
 });
 
 test("comments on a story that does not exist are rejected", async () => {
-  mock.method(Story, "exists", async () => null);
+  mockTransaction();
+  mock.method(Story, "updateOne", async () => ({ matchedCount: 0 }));
   const saved = captureSaves();
   const res = response();
 
@@ -132,13 +143,10 @@ test("comments on a story that does not exist are rejected", async () => {
 });
 
 test("replies require a parent comment on the same story", async () => {
-  const lookups: unknown[] = [];
-  mock.method(Comment, "exists", async (filter: unknown) => {
-    lookups.push(filter);
-    return null;
-  });
+  mockTransaction();
+  mock.method(Story, "exists", () => query({ _id: storyId }));
+  const update = mock.method(Comment, "updateOne", async () => ({ matchedCount: 0 }));
   const saved = captureSaves();
-  mock.method(Comment, "findByIdAndUpdate", () => assert.fail("Parent must not be modified"));
   const res = response();
 
   const error = await invoke(CommentController.addReplyToCommenet, {
@@ -150,14 +158,15 @@ test("replies require a parent comment on the same story", async () => {
   assert.equal(error, undefined);
   assert.equal(res.statusCode, 404);
   assert.equal(saved.length, 0);
-  assert.deepEqual(lookups, [{ _id: parentId, story_id: storyId }]);
+  assert.deepEqual(update.mock.calls[0]?.arguments[0], { _id: parentId, story_id: storyId });
 });
 
 test("a reply whose parent author was deleted reports Unknown instead of crashing", async () => {
-  mock.method(Comment, "exists", async () => ({ _id: parentId }));
-  mock.method(Comment, "findByIdAndUpdate", async () => null);
+  mockTransaction();
+  mock.method(Story, "exists", () => query({ _id: storyId }));
+  const update = mock.method(Comment, "updateOne", async () => ({ matchedCount: 1 }));
   const saved = captureSaves();
-  mock.method(Comment, "findById", () => query({
+  mock.method(Comment.prototype, "populate", async () => ({
     toObject: () => ({ content: "hello", parentId: { user_id: null } }),
   }));
   const res = response();
@@ -172,4 +181,24 @@ test("a reply whose parent author was deleted reports Unknown instead of crashin
   assert.equal(res.statusCode, 201);
   assert.equal((res.body as { parentId: string }).parentId, "Unknown");
   assert.equal(String(saved[0]!.parentId), parentId);
+  assert.deepEqual(update.mock.calls[0]?.arguments, [
+    { _id: parentId, story_id: storyId }, { $push: { replies: saved[0]!._id } }, { session },
+  ]);
+});
+
+test("replies cannot be added to a legacy comment whose story was deleted", async () => {
+  mockTransaction();
+  mock.method(Story, "exists", () => query(null));
+  mock.method(Comment, "updateOne", () => assert.fail("The orphaned comment must not be updated"));
+  const saved = captureSaves();
+  const res = response();
+
+  await invoke(CommentController.addReplyToCommenet, {
+    userId,
+    params: { story_id: storyId, parentCommentId: parentId },
+    body: { content: "hello" },
+  }, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(saved.length, 0);
 });

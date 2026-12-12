@@ -119,6 +119,22 @@ npm run create:user-indexes
 
 The index command refuses to proceed while duplicates remain.
 
+## Story comment cleanup
+
+Deleting a story and creating comments or replies use MongoDB transactions.
+Use a replica set or sharded cluster for these operations, including in local development.
+To run the story-deletion integration test, set `STORY_DELETION_TEST_URI` to a local
+replica set and run `npm test`. The test creates and drops its own temporary database.
+
+After deploying the updated API, run the cleanup against the intended database
+using `MONGO_URI`. The first command reports how many comments and replies have
+no matching story. The second deletes those records in batches and can be rerun.
+
+```bash
+npm run cleanup:orphan-comments
+npm run cleanup:orphan-comments -- --apply
+```
+
 ## Render web service
 
 Configure the API as a Render Web Service:

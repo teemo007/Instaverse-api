@@ -93,7 +93,13 @@ const deleteStory: RequestHandler = async (req, res, next) => {
     if (String(story.userId) !== req.userId) {
       return res.status(403).json({ message: "You can only delete your own stories." });
     }
-    await Story.findByIdAndDelete(id);
+    const deleted = await mongoose.connection.transaction(async (session) => {
+      const { deletedCount } = await Story.deleteOne({ _id: story._id, userId: req.userId }, { session });
+      if (!deletedCount) return false;
+      await Comment.deleteMany({ story_id: story._id }, { session });
+      return true;
+    });
+    if (!deleted) return res.status(404).json({ message: "Story not found." });
     res.json({ message: "Story deleted successfully" });
   } catch (error) {
     next(error);
