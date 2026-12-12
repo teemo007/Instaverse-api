@@ -66,6 +66,7 @@ jobs:
       - run: npm test
         env:
           PASSWORD_RESET_TEST_URI: mongodb://127.0.0.1:27017/?replicaSet=ci&directConnection=true
+          SOCIAL_TEST_URI: mongodb://127.0.0.1:27017/?replicaSet=ci&directConnection=true
           STORY_DELETION_TEST_URI: mongodb://127.0.0.1:27017/?replicaSet=ci&directConnection=true
 
   audit:

@@ -3,6 +3,7 @@ import authentication from "../middlewares/authentication.js";
 import { requireCsrf } from "../middlewares/csrf.js";
 import {
   authRateLimit,
+  searchRateLimit,
   passwordRateLimit,
   recoveryRateLimit,
   resendVerificationRateLimit,
@@ -20,7 +21,10 @@ import {
   signup,
 } from "../controllers/users.js";
 
+import { searchUsers } from "./friends.js";
+
 const router = Router();
+router.get("/search", authentication, searchRateLimit, searchUsers);
 
 router.post("/password/forgot", requireJson, recoveryRateLimit, forgotPassword);
 router.post("/password/reset", requireJson, recoveryRateLimit, resetPassword);

@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { socialFixture, socialUri } from "./socialFixture.js";
+
+test("friendship requests, search, authorization and independent blocks", { skip: !socialUri }, async t => {
+  const { app, a, b, c } = await socialFixture(t);
+  await app.get("/friends").expect(401);
+  assert.deepEqual((await b.get("/user/search?q=A.").expect(200)).body, [{ id: a.id, username: "A.test" }]);
+  await a.post("/friends/requests/" + a.id).expect(400);
+  const requests = (id: string) => "/friends/requests/" + id;
+  await Promise.all([a.post(requests(b.id)).expect(200), b.post(requests(a.id)).expect(200)]);
+  const incoming = (await a.get("/friends/requests")).body.incoming.length;
+  const [sender, receiver] = incoming ? [b, a] : [a, b];
+  await sender.post(requests(receiver.id)).expect(200);
+  assert.equal((await receiver.get("/friends/requests")).body.incoming.length, 1);
+  await sender.post(requests(receiver.id) + "/accept").expect(409);
+  await c.post(requests(sender.id) + "/accept").expect(409);
+  await receiver.post(requests(sender.id) + "/accept").expect(200);
+  assert.equal((await a.get("/friends")).body[0].id, b.id);
+  await a.del("/friends/" + b.id).expect(204);
+  await a.post(requests(b.id)).expect(200);
+  await b.post(requests(a.id) + "/decline").expect(204);
+  await a.post(requests(b.id)).expect(200);
+  await a.post(requests(b.id) + "/cancel").expect(204);
+  await Promise.all([a.post("/friends/blocks/" + b.id).expect(204), b.post("/friends/blocks/" + a.id).expect(204)]);
+  await a.del("/friends/blocks/" + b.id).expect(204);
+  await a.post(requests(b.id)).expect(403);
+  await b.del("/friends/blocks/" + a.id).expect(204);
+  await a.post(requests(b.id)).expect(200);
+  for (let i = 0; i < 30; i++) await c.get("/user/search?q=A").expect(200);
+  await c.get("/user/search?q=A").expect(429);
+  await a.get("/user/search?q=A").expect(200);
+});

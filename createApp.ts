@@ -8,6 +8,7 @@ import { errorHandler, notFound } from "./middlewares/errorHandler.js";
 import commentRoutes from "./routes/comments.js";
 import imageRoutes from "./routes/images.js";
 import storyRoutes from "./routes/stories.js";
+import friendRoutes from "./routes/friends.js";
 import userRoutes from "./routes/user.js";
 
 type Environment = Record<string, string | undefined>;
@@ -38,6 +39,7 @@ export const createApp = () => {
   app.use(express.json({ limit: JSON_BODY_LIMIT, inflate: false }));
 
   app.use("/stories", storyRoutes);
+  app.use("/friends", friendRoutes);
   app.use("/user", userRoutes);
   app.use("/comments", commentRoutes);
   app.use("/images", imageRoutes);
