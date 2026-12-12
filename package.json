@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "check:duplicate-emails": "tsx scripts/check-duplicate-emails.ts",
     "create:user-indexes": "tsx scripts/create-user-indexes.ts",
+    "cleanup:orphan-comments": "tsx scripts/cleanup-orphan-comments.ts",
     "verify:imagekit": "tsx scripts/verify-imagekit.js",
     "migrate:images": "tsx scripts/migrate-images.js"
   },
