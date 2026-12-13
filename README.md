@@ -315,3 +315,56 @@ Re-establishing the friendship restores history. The API processes message text
 in plaintext. Use HTTPS in production. Chat responses set `Cache-Control: no-store`.
 Set `SOCIAL_TEST_URI` to a loopback MongoDB replica set to run these HTTP
 integration tests locally. Each suite uses its own temporary database.
+
+### Share a post with friends
+
+The share panel offers three paths. Signed-in users can send a post to one or
+more friends without leaving the feed. Each recipient gets a separate message
+in their one-to-one conversation. Copying the link and opening the system share
+sheet also work for signed-out visitors.
+
+```mermaid
+flowchart TD
+    Share[Share post] --> Panel[Share panel]
+    Panel --> Copy[Copy public link]
+    Panel --> Native[System share sheet]
+    Panel --> Friend[Choose a friend]
+    Friend --> Open[Open or reuse conversation]
+    Open --> Send[Send post ID and client message ID]
+    Send --> Check{Participants, friendship and post access valid?}
+    Check -->|No| Error[Show error for this recipient]
+    Check -->|Yes| Store[(MongoDB transaction)]
+    Store --> Inbox[Update conversation summary and unread state]
+    Inbox --> Poll[Recipient polls for messages]
+    Poll --> Access{Still friends and authorized?}
+    Access -->|No| Closed[Hide conversation]
+    Access -->|Yes| Lookup[Load current posts and avatars in batches]
+    Lookup --> Visible{Post available?}
+    Visible -->|No| Missing[Show unavailable card]
+    Visible -->|Yes| Card[Render post card]
+    Card --> Detail[Open original post]
+```
+
+1. Call `POST /conversations` with the friend's `peerId`. Send the following
+   body to `POST /conversations/:id/messages` using the normal session and CSRF headers.
+
+   ```json
+   {
+     "type": "post",
+     "storyId": "507f191e810c19729de860ea",
+     "clientMessageId": "7bdd799a-7c57-4b71-9aac-fb580ba8811c"
+   }
+   ```
+
+2. Retry a timed-out send with the same ID and payload. A different post or
+   message type under that ID returns `409`. The API checks friendship inside
+   the send transaction. A missing post on a new send returns `410 POST_UNAVAILABLE`.
+3. The message stores a reference to the post. The inbox summary uses
+   `Shared a post`. Unread counts come from the same read receipts as text messages.
+   Existing messages and requests without a type continue to work as text.
+4. On each message page the API resolves public posts and author avatars in
+   batches. The `post` field contains the current username, avatar when available,
+   image, optional image file ID and a caption of up to 120 Unicode code points.
+   A deleted post yields `post: null`. The client opens available cards at
+   `/p/:storyId`. The conversation is private to the two friends. The original
+   post follows the public feed's visibility rules.
