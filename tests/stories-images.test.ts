@@ -26,6 +26,14 @@ const response = () => {
 const invoke = async (handler: RequestHandler, req: Partial<Request>, res: ReturnType<typeof response>) =>
   handler(req as Request, res as unknown as Response, (() => {}) as NextFunction);
 
+const avatar = `https://ik.imagekit.io/test/instaverse/avatars/${owner}/me.webp`;
+
+// Story responses read the author's current avatar from the users collection.
+const mockAuthorAvatars = (avatars: Record<string, string>) =>
+  mock.method(User, "find", () => ({ select: () => ({
+    lean: async () => Object.entries(avatars).map(([_id, value]) => ({ _id, avatar: value })),
+  }) }) as unknown as ReturnType<typeof User.find>);
+
 afterEach(() => {
   mock.restoreAll();
   globalThis.fetch = originalFetch;
@@ -48,14 +56,16 @@ test("new stories persist verified CDN metadata and ignore injected likes", asyn
     fileType: "image", size: 1200, width: 800, height: 600,
   });
   mock.method(User, "findById", () => ({ select: async () => ({ username: "kyle" }) }) as unknown as ReturnType<typeof User.findById>);
+  mockAuthorAvatars({ [owner]: avatar });
   mock.method(Story.prototype, "save", async function (this: typeof Story.prototype) { return this; });
   const res = response();
   await invoke(createStory, { userId: owner, body: {
     caption: "new", username: "someone-else", image: "untrusted", imageFileId: fileId, likes: ["injected"],
   } }, res);
   assert.equal(res.statusCode, 201);
-  const body = res.body as { username: string; image: string; imageFileId: string; imageWidth: number; likes: string[] };
+  const body = res.body as { username: string; image: string; imageFileId: string; imageWidth: number; likes: string[]; avatar?: string };
   assert.equal(body.username, "kyle");
+  assert.equal(body.avatar, avatar);
   assert.equal(body.image, image);
   assert.equal(body.imageFileId, fileId);
   assert.equal(body.imageWidth, 800);
@@ -84,6 +94,7 @@ test("another user cannot update or delete a story", async () => {
 
 test("caption edits preserve legacy images and ownership without contacting ImageKit", async () => {
   const story = new Story({ _id: storyId, userId: owner, image: "data:image/png;base64,legacy", caption: "original", username: "kyle" });
+  mockAuthorAvatars({});
   mock.method(Story, "findById", async () => story);
   mock.method(Story.prototype, "save", async function (this: typeof Story.prototype) { return this; });
   mock.method(Story, "findByIdAndUpdate", () => assert.fail("Update the authorized document only"));
@@ -98,4 +109,5 @@ test("caption edits preserve legacy images and ownership without contacting Imag
   assert.equal(String(body.userId), owner);
   assert.equal(body.image, "data:image/png;base64,legacy");
   assert.equal(body.imageFileId, undefined);
+  assert.equal((body as { avatar?: string }).avatar, undefined);
 });

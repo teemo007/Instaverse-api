@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 
 export const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+// Avatars are cropped and resized in the browser, so they are small.
+export const MAX_AVATAR_SIZE = 1024 * 1024;
+
+export type ImagePurpose = "story" | "avatar";
 
 export interface UploadAuthorization {
   token: string;
@@ -47,7 +51,11 @@ const getConfig = () => {
   return { publicKey, privateKey, urlEndpoint };
 };
 
-const imageFolder = (userId: string) => `/instaverse/stories/${userId}`;
+const imageFolder = (userId: string, purpose: ImagePurpose = "story") =>
+  `/instaverse/${purpose === "avatar" ? "avatars" : "stories"}/${userId}`;
+
+const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
+const avatarTypes = ["image/jpeg", "image/png", "image/webp"];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -74,18 +82,26 @@ const isProviderFile = (value: unknown): value is ProviderFile =>
 
 export const createUploadAuthorization = (userId: string, input: unknown): UploadAuthorization => {
   const { publicKey, privateKey } = getConfig();
-  const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
-  if (!isRecord(input) || typeof input.type !== "string" || !Object.hasOwn(extensions, input.type) || !Number.isInteger(input.size) || (input.size as number) <= 0 || (input.size as number) > MAX_IMAGE_SIZE) {
+  if (!isRecord(input) || (input.purpose !== undefined && input.purpose !== "story" && input.purpose !== "avatar")) {
     throw new ImageKitError("Choose a JPEG, PNG, WebP, GIF or AVIF image up to 5 MB.");
+  }
+  const purpose: ImagePurpose = input.purpose ?? "story";
+  const avatar = purpose === "avatar";
+  const maxSize = avatar ? MAX_AVATAR_SIZE : MAX_IMAGE_SIZE;
+  const types = avatar ? avatarTypes : Object.keys(extensions);
+  if (typeof input.type !== "string" || !types.includes(input.type) || !Number.isInteger(input.size) || (input.size as number) <= 0 || (input.size as number) > maxSize) {
+    throw new ImageKitError(avatar
+      ? "Choose a JPEG, PNG or WebP avatar up to 1 MB."
+      : "Choose a JPEG, PNG, WebP, GIF or AVIF image up to 5 MB.");
   }
   // V2 verifies these exact form fields, including folder, type and overwrite restrictions.
   const fields = {
     fileName: `${randomUUID()}.${extensions[input.type] as string}`,
-    folder: imageFolder(userId),
+    folder: imageFolder(userId, purpose),
     useUniqueFileName: "true",
     overwriteFile: "false",
     isPrivateFile: "false",
-    checks: `"file.size" <= ${MAX_IMAGE_SIZE} AND "file.mime" = "${input.type}"`,
+    checks: `"file.size" <= ${maxSize} AND "file.mime" = "${input.type}"`,
   };
   const issuedAt = Math.floor(Date.now() / 1000);
   const token = jwt.sign({ ...fields, iat: issuedAt }, privateKey, {
@@ -113,11 +129,29 @@ export const resolveStoryImage = async (
     throw new ImageKitError("Upload an image to ImageKit before saving the story.");
   }
 
-  const { privateKey, urlEndpoint } = getConfig();
+  const file = await fetchProviderFile(input.imageFileId);
+  if (!file.filePath.startsWith(`${imageFolder(userId)}/`)) {
+    throw new ImageKitError("This image does not belong to your upload folder.", 403);
+  }
+  if (!isUsableImage(file, MAX_IMAGE_SIZE, /\.(jpe?g|png|webp|gif|avif)$/i)) {
+    throw new ImageKitError("Use a public JPEG, PNG, WebP, GIF or AVIF image up to 5 MB.");
+  }
+  return {
+    image: publicUrl(file),
+    imageFileId: file.fileId,
+    imageWidth: file.width,
+    imageHeight: file.height,
+  };
+};
+
+const authHeader = () =>
+  `Basic ${Buffer.from(`${getConfig().privateKey}:`).toString("base64")}`;
+
+const fetchProviderFile = async (fileId: string): Promise<ProviderFile> => {
   let response;
   try {
-    response = await fetch(`https://api.imagekit.io/v1/files/${input.imageFileId}/details`, {
-      headers: { Authorization: `Basic ${Buffer.from(`${privateKey}:`).toString("base64")}` },
+    response = await fetch(`https://api.imagekit.io/v1/files/${fileId}/details`, {
+      headers: { Authorization: authHeader() },
       signal: AbortSignal.timeout(15000),
     });
   } catch {
@@ -135,27 +169,49 @@ export const resolveStoryImage = async (
   } catch {
     throw new ImageKitError("Invalid response from the image provider. Please try again.", 502);
   }
-  if (!isProviderFile(file)) {
+  if (!isProviderFile(file) || file.fileId !== fileId) {
     throw new ImageKitError("Invalid response from the image provider. Please try again.", 502);
   }
-  if (typeof file.filePath !== "string" || !file.filePath.startsWith(`${imageFolder(userId)}/`)) {
-    throw new ImageKitError("This image does not belong to your upload folder.", 403);
+  return file;
+};
+
+const isUsableImage = (file: ProviderFile, maxSize: number, names: RegExp) =>
+  file.fileType === "image" && names.test(file.name) &&
+  Number.isFinite(file.size) && file.size > 0 && file.size <= maxSize &&
+  !file.isPrivateFile && file.isPublished !== false &&
+  Number.isFinite(file.width) && file.width > 0 &&
+  Number.isFinite(file.height) && file.height > 0;
+
+const publicUrl = (file: ProviderFile) =>
+  `${getConfig().urlEndpoint}${file.filePath.split("/").map(encodeURIComponent).join("/")}`;
+
+export const resolveAvatarImage = async (
+  fileId: unknown,
+  userId: string,
+): Promise<{ avatar: string; avatarFileId: string }> => {
+  if (typeof fileId !== "string" || !/^[a-f\d]{24}$/i.test(fileId)) {
+    throw new ImageKitError("Upload an avatar before saving it.");
   }
-  if (
-    file.fileId !== input.imageFileId || file.fileType !== "image" ||
-    !/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name) ||
-    !Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_IMAGE_SIZE ||
-    file.isPrivateFile || file.isPublished === false ||
-    !Number.isFinite(file.width) || file.width <= 0 ||
-    !Number.isFinite(file.height) || file.height <= 0
-  ) {
-    throw new ImageKitError("Use a public JPEG, PNG, WebP, GIF or AVIF image up to 5 MB.");
+  const file = await fetchProviderFile(fileId);
+  if (!file.filePath.startsWith(`${imageFolder(userId, "avatar")}/`)) {
+    throw new ImageKitError("This image does not belong to your avatar folder.", 403);
   }
-  const encodedPath = file.filePath.split("/").map(encodeURIComponent).join("/");
-  return {
-    image: `${urlEndpoint}${encodedPath}`,
-    imageFileId: file.fileId,
-    imageWidth: file.width,
-    imageHeight: file.height,
-  };
+  if (!isUsableImage(file, MAX_AVATAR_SIZE, /\.(jpe?g|png|webp)$/i)) {
+    throw new ImageKitError("Use a public JPEG, PNG or WebP avatar up to 1 MB.");
+  }
+  return { avatar: publicUrl(file), avatarFileId: file.fileId };
+};
+
+// Best effort: a file left behind only costs storage, so callers never fail on it.
+export const deleteImageKitFile = async (fileId: string): Promise<boolean> => {
+  try {
+    const response = await fetch(`https://api.imagekit.io/v1/files/${encodeURIComponent(fileId)}`, {
+      method: "DELETE",
+      headers: { Authorization: authHeader() },
+      signal: AbortSignal.timeout(15000),
+    });
+    return response.ok || response.status === 404;
+  } catch {
+    return false;
+  }
 };

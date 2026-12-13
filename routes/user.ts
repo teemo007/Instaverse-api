@@ -3,6 +3,7 @@ import authentication from "../middlewares/authentication.js";
 import { requireCsrf } from "../middlewares/csrf.js";
 import {
   authRateLimit,
+  avatarRateLimit,
   profileRateLimit,
   searchRateLimit,
   passwordRateLimit,
@@ -13,6 +14,7 @@ import {
 import { requireJson } from "../middlewares/requireJson.js";
 import { forgotPassword, resetPassword } from "../controllers/passwordRecovery.js";
 import { resendVerification, verifyEmail } from "../controllers/emailVerification.js";
+import { removeAvatar, setAvatar } from "../controllers/avatar.js";
 import {
   getSession,
   googleLink,
@@ -38,6 +40,8 @@ router.post("/google", requireJson, authRateLimit, googleSignin);
 router.post("/google/link", requireJson, passwordRateLimit, googleLink);
 router.get("/session", getSession);
 router.post("/signout", authentication, requireCsrf, requireJson, signout);
+router.put("/me/avatar", authentication, requireCsrf, requireJson, avatarRateLimit, setAvatar);
+router.delete("/me/avatar", authentication, requireCsrf, avatarRateLimit, removeAvatar);
 // Registered last so fixed paths such as /session and /search win.
 router.get("/:id", authentication, profileRateLimit, getProfile);
 

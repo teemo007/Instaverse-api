@@ -25,13 +25,17 @@ function participants(req: Request) {
   return { me, peer, _id: pairId(me, peer) };
 }
 
+// The shape every user list and profile shares; avatar is left out when unset.
+const summary = (user: { _id: unknown; username: string; avatar?: string | null }) =>
+  ({ id: String(user._id), username: user.username, ...(user.avatar ? { avatar: user.avatar } : {}) });
+
 export const searchUsers = asyncRoute(async (req, res) => {
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
   if (!q || q.length > 50 || q.includes("\0")) throw new HttpError(400, "Provide a username prefix.");
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const rows = await User.find({ _id: { $ne: req.userId }, username: new RegExp("^" + escaped, "i") })
-    .select("username").sort({ username: 1, _id: 1 }).limit(20).lean();
-  res.json(rows.map(row => ({ id: String(row._id), username: row.username })));
+    .select("username avatar").sort({ username: 1, _id: 1 }).limit(20).lean();
+  res.json(rows.map(summary));
 });
 
 type FriendshipRow = { requester: string; status: string; blockedBy?: string[] };
@@ -50,10 +54,10 @@ export const getProfile = asyncRoute(async (req, res) => {
   const me = req.userId!;
   const id = userId(req.params.id);
   if (!id) throw new HttpError(400, "Invalid user.");
-  const user = await User.findById(id).select("username").lean();
+  const user = await User.findById(id).select("username avatar").lean();
   if (!user) throw new HttpError(404, "User not found.");
   const row = id === me ? null : await Friendship.findById(pairId(me, id)).lean();
-  res.json({ id, username: user.username, relationship: id === me ? "self" : relationship(me, row) });
+  res.json({ ...summary(user), relationship: id === me ? "self" : relationship(me, row) });
 });
 
 const listRelationships = (pending: boolean) => asyncRoute(async (req, res) => {
@@ -61,8 +65,8 @@ const listRelationships = (pending: boolean) => asyncRoute(async (req, res) => {
   const rows = await Friendship.find({ status: pending ? "pending" : "accepted",
     $or: [{ requester: me }, { recipient: me }] }).lean();
   const peer = (row: typeof rows[number]) => row.requester === me ? row.recipient : row.requester;
-  const users = await User.find({ _id: { $in: rows.map(peer) } }).select("username").lean();
-  const profiles = new Map(users.map(u => [String(u._id), { id: String(u._id), username: u.username }]));
+  const users = await User.find({ _id: { $in: rows.map(peer) } }).select("username avatar").lean();
+  const profiles = new Map(users.map(u => [String(u._id), summary(u)]));
   const list = (relations: typeof rows) => relations.flatMap(row => profiles.get(peer(row)) ?? []);
   res.json(pending ? {
     incoming: list(rows.filter(row => row.recipient === me)),

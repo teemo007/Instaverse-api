@@ -2,12 +2,14 @@ export interface PublicUser {
   _id: string;
   username: string;
   email: string;
+  avatar?: string;
 }
 
 interface PublicUserSource {
   _id: unknown;
   username: string;
   email: string;
+  avatar?: string | null;
 }
 
 export interface DuplicateEmail {
@@ -39,6 +41,7 @@ export const toPublicUser = (user: PublicUserSource): PublicUser => ({
   _id: String(user._id),
   username: user.username,
   email: user.email,
+  ...(user.avatar ? { avatar: user.avatar } : {}),
 });
 
 export const findDuplicateEmails = (

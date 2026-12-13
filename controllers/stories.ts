@@ -15,6 +15,23 @@ const storyWriteError = (res: Response, next: NextFunction, error: unknown) => {
   return next(error);
 };
 
+type StoryDocument = { userId: unknown; toJSON(): Record<string, unknown> };
+
+// Stories keep a copy of the author's name, but the avatar is read live so a
+// new avatar shows on old posts too.
+const withAuthorAvatars = async (stories: StoryDocument[]) => {
+  const ids = [...new Set(stories.map(story => String(story.userId)))].filter(id => mongoose.isValidObjectId(id));
+  if (!ids.length) return stories.map(story => story.toJSON());
+  const authors = await User.find({ _id: { $in: ids }, avatar: { $exists: true } }).select("avatar").lean();
+  const avatars = new Map(authors.map(author => [String(author._id), author.avatar]));
+  return stories.map(story => {
+    const avatar = avatars.get(String(story.userId));
+    return { ...story.toJSON(), ...(avatar ? { avatar } : {}) };
+  });
+};
+
+const withAuthorAvatar = async (story: StoryDocument) => (await withAuthorAvatars([story]))[0];
+
 const getStories: RequestHandler = async (_req, res, next) => {
   try {
     const stories = await Story.find({})
@@ -23,11 +40,11 @@ const getStories: RequestHandler = async (_req, res, next) => {
         path: "comments",
         populate: {
           path: "user_id",
-          select: "username",
+          select: "username avatar",
         },
       });
 
-    res.status(200).json(stories);
+    res.status(200).json(await withAuthorAvatars(stories));
   } catch (error: unknown) {
     next(error);
   }
@@ -47,7 +64,7 @@ const createStory: RequestHandler = async (req, res, next) => {
       postDate: new Date().toISOString(),
     });
     await newStory.save();
-    res.status(201).json(newStory);
+    res.status(201).json(await withAuthorAvatar(newStory));
   } catch (error) {
     return storyWriteError(res, next, error);
   }
@@ -74,7 +91,7 @@ const updateStory: RequestHandler = async (req, res, next) => {
     }
     story.set(changes);
     await story.save();
-    res.json(story);
+    res.json(await withAuthorAvatar(story));
   } catch (error) {
     return storyWriteError(res, next, error);
   }
@@ -134,7 +151,7 @@ const likeStory: RequestHandler = async (req, res, next) => {
       },
     }], { returnDocument: "after", updatePipeline: true });
     if (!story) return res.status(404).json({ message: "Story not found." });
-    res.json(story);
+    res.json(await withAuthorAvatar(story));
   } catch (error) {
     next(error);
   }

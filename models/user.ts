@@ -12,6 +12,8 @@ export interface IUser {
   emailVerificationHash?: string;
   emailVerificationExpiresAt?: Date;
   emailVerificationSentAt?: Date;
+  avatar?: string;
+  avatarFileId?: string;
   id?: string;
 }
 
@@ -33,6 +35,8 @@ const userSchema = new mongoose.Schema<IUser>({
   emailVerificationHash: { type: String, select: false, index: true, sparse: true },
   emailVerificationExpiresAt: { type: Date, select: false },
   emailVerificationSentAt: { type: Date, select: false },
+  avatar: String,
+  avatarFileId: { type: String, select: false },
   id: { type: String },
 });
 
