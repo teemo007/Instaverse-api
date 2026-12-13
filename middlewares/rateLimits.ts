@@ -39,3 +39,4 @@ export const accountRateLimit = (limit = 30) => rateLimit({
 
 export const searchRateLimit = accountRateLimit();
 export const profileRateLimit = accountRateLimit(60);
+export const avatarRateLimit = accountRateLimit(10);

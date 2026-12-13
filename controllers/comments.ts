@@ -47,7 +47,7 @@ const CommentController: Record<
       });
       if (!savedComment) return res.status(404).json({ message: "Story not found." });
       savedComment.$session(null);
-      const populatedComment = await savedComment.populate("user_id", "username");
+      const populatedComment = await savedComment.populate("user_id", "username avatar");
 
       res.status(201).json(populatedComment);
     } catch (error: unknown) {
@@ -92,7 +92,7 @@ const CommentController: Record<
       const populatedReply = await savedReply.populate([
         {
           path: "user_id",
-          select: "-_id username",
+          select: "username avatar",
         },
         {
           path: "parentId",
@@ -130,7 +130,7 @@ const CommentController: Record<
     try {
       const comments = await Comment.find({ story_id }).populate(
         "user_id",
-        "username"
+        "username avatar"
       );
 
       res.status(200).json(comments);
@@ -153,7 +153,7 @@ const CommentController: Record<
           path: "replies",
           populate: {
             path: "user_id",
-            select: "-_id username",
+            select: "username avatar",
           },
         })
         .populate({
