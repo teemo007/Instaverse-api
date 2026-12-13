@@ -9,6 +9,7 @@ import { accountRateLimit } from "../middlewares/rateLimits.js";
 import Conversation from "../models/conversation.js";
 import Friendship, { pairId } from "../models/friendship.js";
 import Message from "../models/message.js";
+import { messageContent, presentMessages, SHARE_LABEL } from "../services/chatMessages.js";
 import { peerId } from "./friends.js";
 
 const router = Router();
@@ -69,11 +70,11 @@ async function getConversation(id: string, me: string, session: ClientSession) {
 router.post("/:id/messages", requireJson, sendRateLimit, asyncRoute(async (req, res) => {
   const id = req.params.id!;
   const me = req.userId!;
-  const { text, clientMessageId } = req.body ?? {};
-  if (typeof text !== "string" || !text.trim() || /\p{Surrogate}/u.test(text) || Array.from(text).length > 2000 ||
-      typeof clientMessageId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(clientMessageId)) {
-    throw new HttpError(400, "Provide message text and a client message ID.");
+  const { clientMessageId } = req.body ?? {};
+  if (typeof clientMessageId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(clientMessageId)) {
+    throw new HttpError(400, "Provide a client message ID.");
   }
+  const content = messageContent(req.body);
   const message = await transaction(async session => {
     await lockFriendship(id, me, session);
     const row = await Conversation.findOne({ _id: id, participants: me }).session(session);
@@ -81,16 +82,25 @@ router.post("/:id/messages", requireJson, sendRateLimit, asyncRoute(async (req, 
     const key = { conversation: id, sender: me, clientMessageId };
     const existing = await Message.findOne(key).session(session).lean();
     if (existing) {
-      if (existing.text !== text) throw new HttpError(409, "Message ID already used.");
-      return existing;
+      const matches = content.type === "post"
+        ? existing.type === "post" && existing.storyId === content.storyId
+        : (existing.type ?? "text") === "text" && existing.text === content.text;
+      if (!matches) throw new HttpError(409, "Message ID already used.");
+      return (await presentMessages([existing], session))[0];
     }
-    const summary = { sender: me, text, createdAt: new Date(), sequence: row.sequence + 1 };
-    const message = new Message({ ...key, ...summary });
+
+    const envelope = { sender: me, createdAt: new Date(), sequence: row.sequence + 1 };
+    const message = new Message({ ...key, ...envelope, ...content });
+    const [result] = await presentMessages([message.toObject()], session);
+    if (result && "post" in result && !result.post) {
+      throw new HttpError(410, "Post unavailable.", "POST_UNAVAILABLE");
+    }
+    const summary = { ...envelope, type: content.type, text: content.type === "post" ? SHARE_LABEL : content.text };
     await message.save({ session });
     row.sequence = summary.sequence;
     row.lastMessage = summary;
     await row.save({ session });
-    return message.toObject();
+    return result;
   });
   res.json(message);
 }));
@@ -109,8 +119,9 @@ router.get("/:id/messages", asyncRoute(async (req, res) => {
   const sequence = after !== undefined ? { $gt: cursor(after) } : before !== undefined ? { $lt: cursor(before) } : undefined;
   const rows = await transaction(async session => {
     await getConversation(id, req.userId!, session);
-    return Message.find({ conversation: id, ...(sequence && { sequence }) })
+    const page = await Message.find({ conversation: id, ...(sequence && { sequence }) })
       .sort({ sequence: after !== undefined ? 1 : -1 }).limit(30).session(session).lean();
+    return presentMessages(page, session);
   });
   res.json(after !== undefined ? rows : rows.reverse());
 }));
