@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import Message from "../models/message.js";
+import Story from "../models/storyContent.js";
+import User from "../models/user.js";
+import { socialFixture, socialUri } from "./socialFixture.js";
+
+test("post cards follow the source post and honor private chat permissions", { skip: !socialUri }, async t => {
+  const { a, b, c } = await socialFixture(t);
+  await a.post("/friends/requests/" + b.id).expect(200);
+  await b.post("/friends/requests/" + a.id + "/accept").expect(200);
+  const { body: { id } } = await a.post("/conversations", { peerId: b.id }).expect(200);
+  const path = "/conversations/" + id + "/messages";
+  const avatar = "https://ik.imagekit.io/test/avatar.jpg";
+  await User.updateOne({ _id: c.id }, { avatar });
+  const story = await Story.create({ username: "Carol", userId: c.id, image: "example", caption: "Hello" });
+  const storyId = String(story._id);
+  const post = { type: "post", storyId, clientMessageId: "card" };
+  const text = { text: "old client", clientMessageId: "old" };
+  await a.post(path, text).expect(200);
+  await Message.collection.updateOne({ conversation: id }, { $unset: { type: "" } });
+  await a.post(path, text).expect(200);
+
+  const [first, duplicate] = await Promise.all([a.post(path, post).expect(200), a.post(path, post).expect(200)]);
+  assert.deepEqual(first.body, duplicate.body);
+  assert.equal(first.body.sequence, 2);
+  assert.deepEqual(first.body.post, { username: "Carol", avatar, caption: "Hello", image: "example" });
+  const stored = await Message.findOne({ conversation: id, sequence: 2 }).lean();
+  assert.equal(stored?.storyId, storyId);
+  assert.equal(stored?.text, undefined);
+  const { body: inbox } = await b.get("/conversations").expect(200);
+  assert.equal(inbox[0].unreadCount, 2);
+  assert.equal(inbox[0].lastMessage.type, "post");
+  assert.equal(inbox[0].lastMessage.text, "Shared a post");
+  await a.post(path, { ...post, storyId: a.id }).expect(409);
+  await a.post(path, { text: "Shared a post", clientMessageId: "card" }).expect(409);
+  await a.post(path, { ...post, type: "file" }).expect(400);
+  await a.post(path, { ...post, text: "spoof" }).expect(400);
+  await a.post(path, { ...post, storyId: "bad" }).expect(400);
+  await a.post(path, post).unset("X-CSRF-Token").expect(403);
+  await c.post(path, post).expect(404);
+  await c.get(path).expect(404);
+
+  await Story.updateOne({ _id: storyId }, { caption: "😀".repeat(150) });
+  const { body: page } = await b.get(path + "?after=0").expect(200);
+  assert.equal(page[0].type, "text");
+  assert.equal(page[0].text, text.text);
+  assert.equal(page[1].post.caption, "😀".repeat(119) + "…");
+  await Story.deleteOne({ _id: storyId });
+  const deleted = (await b.get(path + "?before=3").expect(200)).body[1];
+  assert.equal(deleted.post, null);
+  assert.equal(deleted.text, "Post unavailable");
+  await a.post(path, post).expect(200);
+  await a.post(path, { ...post, clientMessageId: "new" }).expect(410);
+  await b.post("/friends/blocks/" + a.id).expect(204);
+  await a.post(path, post).expect(404);
+  await a.get(path).expect(404);
+});

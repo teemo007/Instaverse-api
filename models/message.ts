@@ -5,7 +5,9 @@ const schema = new mongoose.Schema({
   sender: { type: String, required: true },
   sequence: { type: Number, required: true },
   clientMessageId: { type: String, required: true },
-  text: { type: String, required: true },
+  type: { type: String, enum: ["text", "post"], default: "text" },
+  text: { type: String, required(this: { type: string }) { return this.type === "text"; } },
+  storyId: { type: String, required(this: { type: string }) { return this.type === "post"; } },
   createdAt: { type: Date, required: true },
   readAt: { type: Date, default: null },
 }, { versionKey: false });
