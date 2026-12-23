@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   getStories,
+  getStory,
   createStory,
   updateStory,
   deleteStory,
@@ -14,6 +15,7 @@ import { requireJson } from "../middlewares/requireJson.js";
 const router = Router();
 
 router.get("/", getStories);
+router.get("/:id", getStory);
 router.post("/", authentication, requireCsrf, requireJson, createStory);
 router.patch("/:id", authentication, requireCsrf, requireJson, updateStory);
 router.delete("/:id", authentication, requireCsrf, requireJson, deleteStory);

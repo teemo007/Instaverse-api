@@ -32,20 +32,39 @@ const withAuthorAvatars = async (stories: StoryDocument[]) => {
 
 const withAuthorAvatar = async (story: StoryDocument) => (await withAuthorAvatars([story]))[0];
 
+// The feed and a single story share this shape.
+const withComments = {
+  path: "comments",
+  populate: {
+    path: "user_id",
+    select: "username avatar",
+  },
+};
+
 const getStories: RequestHandler = async (_req, res, next) => {
   try {
     const stories = await Story.find({})
       .sort({ postDate: -1, _id: -1 })
-      .populate({
-        path: "comments",
-        populate: {
-          path: "user_id",
-          select: "username avatar",
-        },
-      });
+      .populate(withComments);
 
     res.status(200).json(await withAuthorAvatars(stories));
   } catch (error: unknown) {
+    next(error);
+  }
+};
+
+// Public like the feed, so a shared link opens without signing in.
+const getStory: RequestHandler = async (req, res, next) => {
+  const { id } = req.params;
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ message: "Invalid story id." });
+  }
+
+  try {
+    const story = await Story.findById(id).populate(withComments);
+    if (!story) return res.status(404).json({ message: "Story not found." });
+    res.json(await withAuthorAvatar(story));
+  } catch (error) {
     next(error);
   }
 };
@@ -159,6 +178,7 @@ const likeStory: RequestHandler = async (req, res, next) => {
 
 export {
   getStories,
+  getStory,
   createStory,
   updateStory,
   deleteStory,
