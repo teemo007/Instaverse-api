@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import Story from "../models/storyContent.js";
+import Story, { type IStory } from "../models/storyContent.js";
 import Comment from "../models/comment.js";
 import User from "../models/user.js";
 import { ImageKitError, resolveStoryImage } from "../services/imagekit.js";
@@ -19,20 +19,26 @@ type StoryDocument = { userId: unknown; toJSON(): Record<string, unknown> };
 
 // Stories keep a copy of the author's name, but the avatar is read live so a
 // new avatar shows on old posts too.
-const withAuthorAvatars = async (stories: StoryDocument[]) => {
+const withAuthorAvatars = async (stories: StoryDocument[], { includeComments = true } = {}) => {
   const ids = [...new Set(stories.map(story => String(story.userId)))].filter(id => mongoose.isValidObjectId(id));
-  if (!ids.length) return stories.map(story => story.toJSON());
-  const authors = await User.find({ _id: { $in: ids }, avatar: { $exists: true } }).select("avatar").lean();
+  const authors = ids.length
+    ? await User.find({ _id: { $in: ids }, avatar: { $exists: true } }).select("avatar").lean()
+    : [];
   const avatars = new Map(authors.map(author => [String(author._id), author.avatar]));
   return stories.map(story => {
     const avatar = avatars.get(String(story.userId));
-    return { ...story.toJSON(), ...(avatar ? { avatar } : {}) };
+    const { comments, ...fields } = story.toJSON();
+    return {
+      ...fields,
+      ...(includeComments ? { comments } : {}),
+      commentCount: Array.isArray(comments) ? comments.length : 0,
+      ...(avatar ? { avatar } : {}),
+    };
   });
 };
 
 const withAuthorAvatar = async (story: StoryDocument) => (await withAuthorAvatars([story]))[0];
 
-// The feed and a single story share this shape.
 const withComments = {
   path: "comments",
   populate: {
@@ -48,6 +54,41 @@ const getStories: RequestHandler = async (_req, res, next) => {
       .populate(withComments);
 
     res.status(200).json(await withAuthorAvatars(stories));
+  } catch (error: unknown) {
+    next(error);
+  }
+};
+
+const getStoryPage: RequestHandler = async (req, res, next) => {
+  const { before, limit = "20", userId } = req.query;
+  if (typeof limit !== "string" || !/^[1-9]\d?$/.test(limit) || Number(limit) > 50) {
+    return res.status(400).json({ message: "Limit must be an integer from 1 to 50." });
+  }
+  if (userId !== undefined && (typeof userId !== "string" || !mongoose.isObjectIdOrHexString(userId))) {
+    return res.status(400).json({ message: "Invalid author id." });
+  }
+  const author = userId ? { userId } : {};
+  const filter: mongoose.QueryFilter<IStory> = { ...author };
+  if (before !== undefined) {
+    const [timestamp, id, ...extra] = typeof before === "string" ? before.split("|") : [];
+    const postDate = new Date(timestamp ?? "");
+    if (!id || extra.length || !mongoose.isObjectIdOrHexString(id) ||
+        !Number.isFinite(postDate.getTime()) || postDate.toISOString() !== timestamp) {
+      return res.status(400).json({ message: "Invalid story cursor." });
+    }
+    filter.$or = [{ postDate: { $lt: postDate } }, { postDate, _id: { $lt: id } }];
+  }
+
+  try {
+    const pageSize = Number(limit);
+    const stories = await Story.find(filter)
+      .sort({ postDate: -1, _id: -1 })
+      .limit(pageSize + 1);
+    const page = stories.slice(0, pageSize);
+    const last = page.at(-1);
+    const nextCursor = stories.length > pageSize && last ? `${last.postDate.toISOString()}|${last._id}` : null;
+    const counts = userId ? { total: await Story.countDocuments(author) } : {};
+    res.status(200).json({ items: await withAuthorAvatars(page, { includeComments: false }), nextCursor, ...counts });
   } catch (error: unknown) {
     next(error);
   }
@@ -178,6 +219,7 @@ const likeStory: RequestHandler = async (req, res, next) => {
 
 export {
   getStories,
+  getStoryPage,
   getStory,
   createStory,
   updateStory,

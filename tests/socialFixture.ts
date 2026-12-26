@@ -28,6 +28,7 @@ export async function socialFixture(t: TestContext) {
       id: String(row._id),
       get: (path: string) => app.get(path).set(headers),
       post: (path: string, body = {}) => app.post(path).set(headers).send(body),
+      patch: (path: string, body = {}) => app.patch(path).set(headers).send(body),
       put: (path: string, body = {}) => app.put(path).set(headers).send(body),
       del: (path: string) => app.delete(path).set(headers),
     };

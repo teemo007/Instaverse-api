@@ -137,6 +137,11 @@ test("setting, replacing and removing an avatar", { skip: !socialUri }, async t 
   const [feed] = (await b.get("/stories").expect(200)).body;
   assert.equal(feed.avatar, avatar);
   assert.equal(feed.comments[0].user_id.avatar, avatar);
+  assert.equal(feed.commentCount, 1);
+  const page = (await b.get("/v2/stories").expect(200)).body;
+  assert.equal(page.items[0].avatar, avatar);
+  assert.equal(page.items[0].commentCount, 1);
+  assert.equal("comments" in page.items[0], false);
   assert.equal((await b.get(`/comments/${story._id}`).expect(200)).body[0].user_id.avatar, avatar);
 
   // Replacing the avatar deletes only the file it replaced.
