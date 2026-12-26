@@ -36,11 +36,11 @@ export const createApp = () => {
   app.use(cors(corsOptions));
   app.use(cookieParser());
   // Images upload straight to ImageKit, so API bodies are small JSON documents.
-  // Compressed bodies are refused (GHSA-27r3-jxmh-p828 has no patched body-parser).
   app.use("/conversations", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
+  // Reject compressed requests before decompression.
   app.use(express.json({ limit: JSON_BODY_LIMIT, inflate: false }));
 
   app.use("/stories", storyRoutes);

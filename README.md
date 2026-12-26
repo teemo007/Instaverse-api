@@ -389,3 +389,18 @@ Captions are limited to 2,200 UTF-16 code units.
 Release the compatible API first. Verify both list formats before switching
 the web client to `/v2/stories`. Keep both formats available while old tabs
 or a frontend rollback may still use the original endpoint.
+
+## Production checks for API issue 12
+
+- Verify the effective API `NODE_ENV` equals `production` and inspect the live
+  user collection for the unique email index. Check Atlas access roles,
+  credential rotation and network allowlists with the service owner.
+- Verify the four response headers in the frontend README on both the static
+  site root and a rewritten page.
+- Before changing Express proxy trust, compare the direct and rewritten paths
+  from two known clients. Check the socket peer, `req.ips`, `X-Forwarded-For`
+  and `CF-Connecting-IP` during an approved diagnostic window. Confirm which
+  hops overwrite incoming headers and whether a shorter route is possible.
+  Use only verified proxy boundaries. Confirm that one visitor keeps a single
+  rate-limit budget, two visitors have independent budgets, and spoofed
+  headers cannot reset the counter. Remove temporary diagnostics afterwards.
