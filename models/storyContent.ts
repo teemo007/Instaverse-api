@@ -18,6 +18,7 @@ const storySchema = new mongoose.Schema<IStory>({
   caption: {
     type: String,
     required: true,
+    maxlength: 2200,
   },
   username: {
     type: String,
@@ -34,12 +35,15 @@ const storySchema = new mongoose.Schema<IStory>({
   imageHeight: Number,
   tags: String,
   likes: { type: [String], default: [] },
-  postDate: { type: Date, default: new Date() },
+  postDate: { type: Date, default: Date.now },
   comments: {
     type: [mongoose.Schema.Types.ObjectId],
     ref: "Comment",
     default: [],
   },
 });
+
+storySchema.index({ postDate: -1, _id: -1 });
+storySchema.index({ userId: 1, postDate: -1, _id: -1 });
 
 export default mongoose.model<IStory>("Story", storySchema);

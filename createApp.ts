@@ -7,7 +7,7 @@ import corsOptions from "./config/corsOptions.js";
 import { errorHandler, notFound } from "./middlewares/errorHandler.js";
 import commentRoutes from "./routes/comments.js";
 import imageRoutes from "./routes/images.js";
-import storyRoutes from "./routes/stories.js";
+import storyRoutes, { storyRoutesV2 } from "./routes/stories.js";
 import conversationRoutes from "./routes/conversations.js";
 import friendRoutes from "./routes/friends.js";
 import userRoutes from "./routes/user.js";
@@ -36,14 +36,15 @@ export const createApp = () => {
   app.use(cors(corsOptions));
   app.use(cookieParser());
   // Images upload straight to ImageKit, so API bodies are small JSON documents.
-  // Compressed bodies are refused (GHSA-27r3-jxmh-p828 has no patched body-parser).
   app.use("/conversations", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
+  // Reject compressed requests before decompression.
   app.use(express.json({ limit: JSON_BODY_LIMIT, inflate: false }));
 
   app.use("/stories", storyRoutes);
+  app.use("/v2/stories", storyRoutesV2);
   app.use("/conversations", conversationRoutes);
   app.use("/friends", friendRoutes);
   app.use("/user", userRoutes);

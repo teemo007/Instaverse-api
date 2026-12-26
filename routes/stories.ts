@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   getStories,
+  getStoryPage,
   getStory,
   createStory,
   updateStory,
@@ -11,6 +12,9 @@ import {
 import authentication from "../middlewares/authentication.js";
 import { requireCsrf } from "../middlewares/csrf.js";
 import { requireJson } from "../middlewares/requireJson.js";
+
+export const storyRoutesV2 = Router();
+storyRoutesV2.get("/", getStoryPage);
 
 const router = Router();
 

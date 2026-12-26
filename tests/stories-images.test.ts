@@ -63,7 +63,9 @@ test("new stories persist verified CDN metadata and ignore injected likes", asyn
     caption: "new", username: "someone-else", image: "untrusted", imageFileId: fileId, likes: ["injected"],
   } }, res);
   assert.equal(res.statusCode, 201);
-  const body = res.body as { username: string; image: string; imageFileId: string; imageWidth: number; likes: string[]; avatar?: string };
+  const body = res.body as { username: string; image: string; imageFileId: string; imageWidth: number; likes: string[]; comments: string[]; commentCount: number; avatar?: string };
+  assert.deepEqual(body.comments, []);
+  assert.equal(body.commentCount, 0);
   assert.equal(body.username, "kyle");
   assert.equal(body.avatar, avatar);
   assert.equal(body.image, image);

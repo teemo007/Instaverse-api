@@ -368,3 +368,39 @@ flowchart TD
    A deleted post yields `post: null`. The client opens available cards at
    `/p/:storyId`. The conversation is private to the two friends. The original
    post follows the public feed's visibility rules.
+
+## Story pagination
+
+During the transition, `GET /stories` returns the full array in newest-first
+order. It and `GET /stories/:id` retain populated `comments` with each comment
+author's username and avatar. Creating, editing and liking a story retain the
+array of comment IDs. All these responses also include `commentCount` for
+top-level comments.
+
+`GET /v2/stories` returns `{ items, nextCursor }` in descending `postDate`, then
+descending `_id` order. Each item includes `commentCount` and omits `comments`.
+Use authenticated `GET /comments/:story_id` when opening the discussion.
+Pass the previous page's `nextCursor` as the URL-encoded `before` parameter.
+A null cursor marks the last page. The default `limit` is 20 and the allowed
+range is 1–50. An optional `userId` filters by author and adds the author's
+`total` post count. Keep that filter on subsequent pages.
+Captions are limited to 2,200 UTF-16 code units.
+
+Release the compatible API first. Verify both list formats before switching
+the web client to `/v2/stories`. Keep both formats available while old tabs
+or a frontend rollback may still use the original endpoint.
+
+## Production checks for API issue 12
+
+- Verify the effective API `NODE_ENV` equals `production` and inspect the live
+  user collection for the unique email index. Check Atlas access roles,
+  credential rotation and network allowlists with the service owner.
+- Verify the four response headers in the frontend README on both the static
+  site root and a rewritten page.
+- Before changing Express proxy trust, compare the direct and rewritten paths
+  from two known clients. Check the socket peer, `req.ips`, `X-Forwarded-For`
+  and `CF-Connecting-IP` during an approved diagnostic window. Confirm which
+  hops overwrite incoming headers and whether a shorter route is possible.
+  Use only verified proxy boundaries. Confirm that one visitor keeps a single
+  rate-limit budget, two visitors have independent budgets, and spoofed
+  headers cannot reset the counter. Remove temporary diagnostics afterwards.

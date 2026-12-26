@@ -51,13 +51,56 @@ test("GET /stories/:id returns the feed item without a session", { skip: !social
 
   const { body: feed } = await app.get("/stories").expect(200);
   const { body: single } = await app.get("/stories/" + id).expect(200);
+  assert.ok(Array.isArray(feed));
   assert.deepEqual(single, feed.find((item: { _id: string }) => item._id === id));
   assert.equal(single.avatar, "https://ik.imagekit.io/test/avatar.jpg");
   assert.equal(single.comments[0].user_id.username, "Alice");
+  assert.equal(single.commentCount, 1);
+  const { body: page } = await app.get("/v2/stories").expect(200);
+  const { comments, ...summary } = single;
+  assert.equal(comments.length, 1);
+  assert.deepEqual(page, { items: [summary], nextCursor: null });
+
   assert.deepEqual((await app.get("/stories/" + id.toUpperCase()).expect(200)).body, single);
+
+  const edited = await a.patch("/stories/" + id, { caption: "Updated" }).expect(200);
+  assert.deepEqual(edited.body.comments, [comments[0]._id]);
+  assert.equal(edited.body.commentCount, 1);
+
 
   await app.get("/stories/not-an-id").expect(400);
   await app.get("/stories/" + "0".repeat(24)).expect(404);
   await Story.deleteOne({ _id: story._id });
   await app.get("/stories/" + id).expect(404);
+});
+
+test("legacy clients get the complete feed while v2 clients page by author", { skip: !socialUri }, async t => {
+  const { app, a, b } = await socialFixture(t);
+  const postDate = new Date("2026-01-01T00:00:00.000Z");
+  const rows = await Story.insertMany([a.id, b.id, a.id].map((userId, index) => ({
+    userId, postDate, username: "Author", caption: String(index), image: "test-image",
+  })));
+  const ids = rows.map(row => String(row._id)).reverse();
+  const { body: feed } = await app.get("/stories").query({ limit: 1, userId: a.id }).expect(200);
+  assert.ok(Array.isArray(feed));
+  assert.deepEqual(feed.map(item => item._id), ids);
+  for (const post of feed) {
+    assert.deepEqual(post.comments, []);
+    assert.equal(post.commentCount, 0);
+  }
+
+  const query = { userId: a.id, limit: 1 };
+  const { body: first } = await app.get("/v2/stories").query(query).expect(200);
+  assert.equal(first.total, 2);
+  assert.equal(first.items.length, 1);
+  assert.equal(first.items[0]._id, ids[0]);
+  assert.equal(first.items[0].commentCount, 0);
+  assert.equal("comments" in first.items[0], false);
+  assert.ok(first.nextCursor);
+  const { body: last } = await app.get("/v2/stories").query({ ...query, before: first.nextCursor }).expect(200);
+  assert.equal(last.total, 2);
+  assert.equal(last.items.length, 1);
+  assert.equal(last.items[0]._id, ids[2]);
+  assert.equal(last.nextCursor, null);
+  await app.get("/v2/stories").query({ before: "invalid" }).expect(400);
 });

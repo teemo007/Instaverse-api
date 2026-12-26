@@ -63,6 +63,23 @@ test("compressed JSON bodies are refused", async () => {
   assert.equal(response.status, 415);
 });
 
+test("untrusted forwarding prefixes and client headers cannot reset the IP budget", async () => {
+  const app = createApp();
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    const response = await request(app)
+      .post("/user/signin")
+      .set("X-Forwarded-For", `192.0.2.${attempt}, 198.51.100.10`)
+      .set("CF-Connecting-IP", `192.0.2.${attempt}`)
+      .send({ email: "invalid", password: "x" });
+    assert.equal(response.status, attempt === 6 ? 429 : 401);
+  }
+  await request(app)
+    .post("/user/signin")
+    .set("X-Forwarded-For", "198.51.100.11")
+    .send({ email: "invalid", password: "x" })
+    .expect(401);
+});
+
 test("password authentication attempts are rate limited by IP", async () => {
   const app = createApp();
   const statuses: number[] = [];

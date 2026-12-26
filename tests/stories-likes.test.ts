@@ -25,7 +25,8 @@ async function toggleLike(id = storyId) {
 }
 
 test("a toggle sends one update that evaluates the current likes in MongoDB", async (t) => {
-  const updatedStory = { _id: new Types.ObjectId(storyId), likes: [userId] };
+  const commentId = new Types.ObjectId();
+  const updatedStory = { _id: new Types.ObjectId(storyId), likes: [userId], comments: [commentId] };
   const read = t.mock.method(Story.collection, "findOne", async () => updatedStory);
   const expectedUpdate = [{
     $set: {
@@ -57,6 +58,8 @@ test("a toggle sends one update that evaluates the current likes in MongoDB", as
   assert.equal(read.mock.callCount(), 0, "a preceding read can race with another toggle");
   assert.equal(write.mock.callCount(), 1);
   assert.equal(result.status, 200);
+  assert.deepEqual((result.body as { comments: unknown[] }).comments, [commentId]);
+  assert.equal((result.body as { commentCount: number }).commentCount, 1);
   assert.deepEqual((result.body as { likes: string[] }).likes, [userId]);
 });
 
