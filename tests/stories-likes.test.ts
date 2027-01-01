@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { afterEach, beforeEach, mock, test } from "node:test";
 import type { Request, Response } from "express";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 
 import { likeStory } from "../controllers/stories.js";
 import Story from "../models/storyContent.js";
 
 const storyId = "507f191e810c19729de860ea";
 const userId = "507f1f77bcf86cd799439011";
+
+beforeEach(() => {
+  mock.method(mongoose.connection, "transaction", (run: () => Promise<unknown>) => run());
+});
+afterEach(() => mock.restoreAll());
 
 async function toggleLike(id = storyId) {
   let status = 200;
@@ -26,7 +31,8 @@ async function toggleLike(id = storyId) {
 
 test("a toggle sends one update that evaluates the current likes in MongoDB", async (t) => {
   const commentId = new Types.ObjectId();
-  const updatedStory = { _id: new Types.ObjectId(storyId), likes: [userId], comments: [commentId] };
+  const updatedStory = { _id: new Types.ObjectId(storyId), userId: new Types.ObjectId(userId), likes: [userId], comments: [commentId] };
+  t.mock.method(mongoose.model("User").collection, "find", () => ({ toArray: async () => [] }));
   const read = t.mock.method(Story.collection, "findOne", async () => updatedStory);
   const expectedUpdate = [{
     $set: {

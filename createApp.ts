@@ -9,6 +9,7 @@ import commentRoutes from "./routes/comments.js";
 import imageRoutes from "./routes/images.js";
 import storyRoutes, { storyRoutesV2 } from "./routes/stories.js";
 import conversationRoutes from "./routes/conversations.js";
+import notificationRoutes from "./routes/notifications.js";
 import friendRoutes from "./routes/friends.js";
 import userRoutes from "./routes/user.js";
 
@@ -36,7 +37,7 @@ export const createApp = () => {
   app.use(cors(corsOptions));
   app.use(cookieParser());
   // Images upload straight to ImageKit, so API bodies are small JSON documents.
-  app.use("/conversations", (_req, res, next) => {
+  app.use(["/conversations", "/notifications"], (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
@@ -46,6 +47,7 @@ export const createApp = () => {
   app.use("/stories", storyRoutes);
   app.use("/v2/stories", storyRoutesV2);
   app.use("/conversations", conversationRoutes);
+  app.use("/notifications", notificationRoutes);
   app.use("/friends", friendRoutes);
   app.use("/user", userRoutes);
   app.use("/comments", commentRoutes);

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { notify } from "../services/notifications.js";
 import Comment from "../models/comment.js";
 import Story from "../models/storyContent.js";
 import type { RequestHandler, Response } from "express";
@@ -39,11 +40,14 @@ const CommentController: Record<
     try {
       const savedComment = await mongoose.connection.transaction(async (session) => {
         const comment = new Comment({ content, story_id, user_id: req.userId });
-        const { matchedCount } = await Story.updateOne(
-          { _id: story_id }, { $push: { comments: comment._id } }, { session },
+        const story = await Story.findOneAndUpdate(
+          { _id: story_id }, { $push: { comments: comment._id } }, { session, projection: { userId: 1 } },
         );
-        if (!matchedCount) return null;
-        return comment.save({ session });
+        if (!story) return null;
+        await comment.save({ session });
+        await notify({ kind: "comment", actor: String(comment.user_id), recipient: String(story.userId),
+          storyId: story_id, commentId: String(comment._id) }, session);
+        return comment;
       });
       if (!savedComment) return res.status(404).json({ message: "Story not found." });
       savedComment.$session(null);
@@ -78,11 +82,16 @@ const CommentController: Record<
         // Old orphaned comments can still exist until the cleanup runs.
         if (!(await Story.exists({ _id: story_id }).session(session))) return null;
         const reply = new Comment({ story_id, user_id: userId, content, parentId: parentCommentId });
-        const { matchedCount } = await Comment.updateOne(
-          { _id: parentCommentId, story_id }, { $push: { replies: reply._id } }, { session },
+        const parent = await Comment.findOneAndUpdate(
+          { _id: parentCommentId, story_id }, { $push: { replies: reply._id } }, { session, projection: { user_id: 1 } },
         );
-        if (!matchedCount) return null;
-        return reply.save({ session });
+        if (!parent) return null;
+        await reply.save({ session });
+        if (parent.user_id) {
+          await notify({ kind: "reply", actor: String(reply.user_id), recipient: String(parent.user_id),
+            storyId: story_id, commentId: String(reply._id) }, session);
+        }
+        return reply;
       });
       if (!savedReply) {
         return res.status(404).json({ message: "Parent comment not found" });

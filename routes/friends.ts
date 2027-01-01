@@ -1,3 +1,5 @@
+import mongoose from "mongoose";
+import { notify } from "../services/notifications.js";
 import { Router } from "express";
 import type { Request } from "express";
 import { asyncRoute } from "../middlewares/asyncRoute.js";
@@ -92,9 +94,14 @@ router.post("/requests/:peer", asyncRoute(async (req, res) => {
 }));
 
 router.post("/requests/:peer/accept", asyncRoute(async (req, res) => {
-  const { me, _id } = participants(req);
-  const result = await Friendship.updateOne({ _id, status: "pending", recipient: me }, { status: "accepted" });
-  if (!result.matchedCount) throw new HttpError(409, "No incoming request.");
+  const { me, peer, _id } = participants(req);
+  await mongoose.connection.transaction(async session => {
+    const result = await Friendship.updateOne(
+      { _id, status: "pending", recipient: me }, { status: "accepted" }, { session },
+    );
+    if (!result.matchedCount) throw new HttpError(409, "No incoming request.");
+    await notify({ kind: "accepted", actor: me, recipient: peer }, session);
+  });
   res.json({ status: "accepted" });
 }));
 
