@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Story, { type IStory } from "../models/storyContent.js";
+import { syncLikes } from "../services/notifications.js";
 import Comment from "../models/comment.js";
 import User from "../models/user.js";
 import { ImageKitError, resolveStoryImage } from "../services/imagekit.js";
@@ -194,22 +195,27 @@ const likeStory: RequestHandler = async (req, res, next) => {
   }
 
   try {
-    const story = await Story.findByIdAndUpdate(id, [{
-      $set: {
-        likes: {
-          $let: {
-            vars: { currentLikes: { $ifNull: ["$likes", []] } },
-            in: {
-              $cond: [
-                { $in: [userId, "$$currentLikes"] },
-                { $filter: { input: "$$currentLikes", as: "like", cond: { $ne: ["$$like", userId] } } },
-                { $concatArrays: ["$$currentLikes", [userId]] },
-              ],
+    const story = await mongoose.connection.transaction(async session => {
+      const updated = await Story.findByIdAndUpdate(id, [{
+        $set: {
+          likes: {
+            $let: {
+              vars: { currentLikes: { $ifNull: ["$likes", []] } },
+              in: {
+                $cond: [
+                  { $in: [userId, "$$currentLikes"] },
+                  { $filter: { input: "$$currentLikes", as: "like", cond: { $ne: ["$$like", userId] } } },
+                  { $concatArrays: ["$$currentLikes", [userId]] },
+                ],
+              },
             },
           },
         },
-      },
-    }], { returnDocument: "after", updatePipeline: true });
+      }], { returnDocument: "after", updatePipeline: true, session });
+      if (updated) await syncLikes(updated, userId, session);
+      return updated;
+    });
+    story?.$session(null);
     if (!story) return res.status(404).json({ message: "Story not found." });
     res.json(await withAuthorAvatar(story));
   } catch (error) {
